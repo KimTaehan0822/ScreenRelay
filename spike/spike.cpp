@@ -67,6 +67,31 @@ static std::string Utf8(const std::wstring& text) {
     return out;
 }
 
+// EDID에 들어 있는 모니터 이름. \\.\DISPLAYn만으로는 어느 장치인지 알 수 없어서 쓴다
+static std::wstring MonitorName(const wchar_t* gdiName) {
+    UINT32 pathCount = 0, modeCount = 0;
+    if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &pathCount, &modeCount) != ERROR_SUCCESS) return L"?";
+    std::vector<DISPLAYCONFIG_PATH_INFO> paths(pathCount);
+    std::vector<DISPLAYCONFIG_MODE_INFO> modes(modeCount);
+    if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &pathCount, paths.data(), &modeCount, modes.data(), nullptr) != ERROR_SUCCESS) return L"?";
+    for (UINT32 i = 0; i < pathCount; ++i) {
+        DISPLAYCONFIG_SOURCE_DEVICE_NAME source{};
+        source.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+        source.header.size = sizeof(source);
+        source.header.adapterId = paths[i].sourceInfo.adapterId;
+        source.header.id = paths[i].sourceInfo.id;
+        if (DisplayConfigGetDeviceInfo(&source.header) != ERROR_SUCCESS || wcscmp(source.viewGdiDeviceName, gdiName) != 0) continue;
+        DISPLAYCONFIG_TARGET_DEVICE_NAME target{};
+        target.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME;
+        target.header.size = sizeof(target);
+        target.header.adapterId = paths[i].targetInfo.adapterId;
+        target.header.id = paths[i].targetInfo.id;
+        if (DisplayConfigGetDeviceInfo(&target.header) == ERROR_SUCCESS && target.monitorFriendlyDeviceName[0]) return target.monitorFriendlyDeviceName;
+        return L"이름 없음";
+    }
+    return L"?";
+}
+
 static std::vector<Display> EnumerateDisplays() {
     std::vector<Display> displays;
     com_ptr<IDXGIFactory1> factory;
@@ -351,8 +376,13 @@ int wmain(int argc, wchar_t** argv) {
         for (size_t i = 0; i < displays.size(); ++i) {
             const auto& d = displays[i];
             const RECT& r = d.desc.DesktopCoordinates;
-            printf("[%zu] %s  %ldx%ld  HDR=%s  GPU=%s\n", i, Utf8(d.desc.DeviceName).c_str(), r.right - r.left, r.bottom - r.top,
-                   d.hdr ? "켜짐" : "꺼짐", Utf8(d.adapterName).c_str());
+            DEVMODEW mode{};
+            mode.dmSize = sizeof(mode);
+            EnumDisplaySettingsW(d.desc.DeviceName, ENUM_CURRENT_SETTINGS, &mode);
+            const bool primary = r.left == 0 && r.top == 0;
+            printf("[%zu] %s%s\n     %s  %ldx%ld %luHz  HDR=%s  GPU=%s\n", i, Utf8(MonitorName(d.desc.DeviceName)).c_str(), primary ? "  (주 모니터)" : "",
+                   Utf8(d.desc.DeviceName).c_str(), r.right - r.left, r.bottom - r.top, mode.dmDisplayFrequency, d.hdr ? "켜짐" : "꺼짐",
+                   Utf8(d.adapterName).c_str());
         }
         return 0;
     }
