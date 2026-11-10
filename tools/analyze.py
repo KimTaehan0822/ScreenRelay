@@ -1,0 +1,87 @@
+"""measure.ps1 결과 요약: uploads 폴더의 presentmon.csv와 samples.csv를 측정 이름별로 정리한다.
+
+실행: python tools/analyze.py [폴더]   (자체 검사: --self-test)
+"""
+import csv
+import glob
+import os
+import re
+import statistics
+import sys
+
+UPLOADS = r"C:\Users\Kimtan_StreamPC\hdr-share\uploads"
+IGNORED = {"dwm.exe", "obs64.exe", "spike.exe", "presentmon-2.6.0-x64.exe"}
+
+
+def frame_stats(times_ms):
+    times = sorted(t for t in times_ms if t > 0)
+    if not times:
+        return None
+    worst = times[int(len(times) * 0.99):] or times[-1:]  # 가장 느린 1% 프레임
+    return {"frames": len(times), "avg_fps": 1000 / statistics.mean(times), "low1_fps": 1000 / statistics.mean(worst)}
+
+
+def summarize_presentmon(path):
+    by_app = {}
+    with open(path, newline="", encoding="utf-8", errors="replace") as f:
+        for row in csv.DictReader(f):
+            app = row.get("Application", "")
+            by_app.setdefault(app.lower(), []).append(row)
+    lines = []
+    games = {a: r for a, r in by_app.items() if a not in IGNORED}
+    if games:
+        app, rows = max(games.items(), key=lambda item: len(item[1]))
+        s = frame_stats(float(r["MsBetweenPresents"]) for r in rows if r.get("MsBetweenPresents"))
+        if s:
+            lines.append(f"  게임 {app}: 평균 {s['avg_fps']:.1f} FPS, 1% Low {s['low1_fps']:.1f} FPS ({s['frames']}프레임)")
+    if "spike.exe" in by_app:
+        rows = by_app["spike.exe"]
+        shown = [float(r["MsBetweenDisplayChange"]) for r in rows if r.get("MsBetweenDisplayChange") not in (None, "", "NA")]
+        dropped = sum(1 for r in rows if r.get("Dropped") == "1")
+        s = frame_stats(shown)
+        if s:
+            lines.append(f"  출력 spike.exe: 평균 {s['avg_fps']:.1f} FPS, 1% Low {s['low1_fps']:.1f} FPS, 드랍 {dropped}/{len(rows)}")
+    return lines or ["  PresentMon 기록에서 프레임을 찾지 못했습니다"]
+
+
+def summarize_samples(path):
+    with open(path, newline="", encoding="utf-8-sig") as f:
+        rows = list(csv.DictReader(f))
+    lines = []
+    for column in ("cpu_total", "gpu_3d", "obs_cpu", "obs_mem_mb", "spike_cpu", "spike_mem_mb"):
+        values = [float(r[column]) for r in rows if r.get(column) not in (None, "")]
+        if values:
+            lines.append(f"  {column}: 평균 {statistics.mean(values):.1f}, 최대 {max(values):.1f}")
+    return lines
+
+
+def main(folder):
+    for path in sorted(glob.glob(os.path.join(folder, "*"))):
+        name = os.path.basename(path)
+        match = re.match(r"\d{8}-\d{6}-(.+)-(\d{8}-\d{6})-(presentmon\.csv|samples\.csv|spike\.log)$", name)
+        if not match:
+            continue
+        label, stamp, kind = match.groups()
+        print(f"[{label} {stamp}] {kind}")
+        if kind == "presentmon.csv":
+            print("\n".join(summarize_presentmon(path)))
+        elif kind == "samples.csv":
+            print("\n".join(summarize_samples(path)))
+        else:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                tail = [line.rstrip() for line in f if line.strip()][-5:]
+            print("\n".join("  " + line for line in tail))
+
+
+def self_test():
+    s = frame_stats([10.0] * 99 + [100.0])
+    assert s["frames"] == 100 and round(s["avg_fps"], 1) == 91.7 and round(s["low1_fps"], 1) == 10.0
+    assert frame_stats([]) is None and frame_stats([0, -1]) is None
+    print("self-test ok")
+
+
+if __name__ == "__main__":
+    if "--self-test" in sys.argv:
+        self_test()
+    else:
+        main(sys.argv[1] if len(sys.argv) > 1 else UPLOADS)
