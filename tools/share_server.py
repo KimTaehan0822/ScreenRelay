@@ -19,6 +19,18 @@ PAGE = """<!doctype html><html lang="ko"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>hdr-mirror 파일</title>
 <style>body{{font-family:sans-serif;max-width:720px;margin:24px auto;padding:0 16px}}li{{margin:6px 0}}</style>
 <h1>hdr-mirror 파일 주고받기</h1>
+<h2>시험 순서</h2><ol>
+<li>아래 파일 4개(spike.exe, measure.bat, measure.ps1, PresentMon)를 받아 게임컴의 같은 폴더(예: C:\\spike)에 넣습니다. 새 버전이 올라오면 다시 받아 덮어씁니다.</li>
+<li>게임을 <b>테두리 없는 창</b>으로 켜고, GPU 사용률이 80% 정도가 되도록 FPS 상한을 겁니다.</li>
+<li>측정할 구성을 켭니다.
+ <ul><li><b>OBS 프로젝터:</b> 게임컴 OBS 프로젝터를 평소처럼 켭니다.</li>
+ <li><b>WGC / DDA:</b> 게임컴 OBS를 끄고 spike.exe를 더블클릭합니다. 묻는 번호는 그냥 Enter로 추천값을 쓰되, 목록에서 이름을 보고 게임 모니터와 캡처보드 번호가 맞는지 확인합니다. 방식은 1=WGC, 2=DDA입니다. 창은 측정이 끝날 때까지 닫지 않습니다.</li></ul></li>
+<li>송출컴 OBS에서 캡처보드 화면이 게임 화면으로 바뀌었는지 봅니다. 바탕화면만 보이면 측정하지 말고 spike 창의 내용을 알려 주세요.</li>
+<li>measure.bat를 더블클릭하고 같은 구성 번호(1=OBS, 2=WGC, 3=DDA)를 입력합니다. 관리자 허용 창에서 <b>예</b>를 누릅니다.</li>
+<li>10초 안에 <b>게임 화면으로 돌아가 게임을 계속 진행</b>합니다. 알트탭 상태로 두면 게임 FPS가 낮게 측정됩니다.</li>
+<li>같은 때에 송출컴 OBS에서 60초 녹화를 합니다.</li>
+<li>측정 창에 "완료"가 나오면 결과는 자동으로 올라갑니다. 구성 3개를 모두 측정합니다.</li>
+</ol>
 <h2>받기 (송출컴 → 게임컴)</h2><ul>{files}</ul>
 <h2>올리기 (게임컴 → 송출컴)</h2>
 <input type="file" id="picker" multiple> <button onclick="upload()">올리기</button><p id="status"></p>

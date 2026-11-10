@@ -1,13 +1,23 @@
 ﻿# 게임컴 측정: 게임 FPS(PresentMon), CPU·GPU·메모리를 재고 결과를 송출컴 공유 페이지로 올린다.
-# 실행: powershell -ExecutionPolicy Bypass -File measure.ps1 -Label wgc
+# 실행: measure.bat 더블클릭, 또는 powershell -ExecutionPolicy Bypass -File measure.ps1 -Label wgc
 param(
-    [Parameter(Mandatory = $true)][string]$Label,
+    [string]$Label = '',
     [int]$Seconds = 60,
     [string]$Server = "http://172.30.1.5:8000",
     [switch]$NoAdmin  # 송출컴에서 스크립트만 시험할 때 쓴다
 )
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
+
+if (-not $Label) {
+    # 배치 파일은 한국어를 깨뜨리므로 메뉴는 여기서 보여 준다
+    Write-Host "측정할 구성을 고르세요"
+    Write-Host "  1 = OBS 프로젝터"
+    Write-Host "  2 = 시험 프로그램 WGC"
+    Write-Host "  3 = 시험 프로그램 DDA"
+    $Label = @{ '1' = 'obs'; '2' = 'wgc'; '3' = 'dda' }[(Read-Host "번호를 입력하고 Enter").Trim()]
+    if (-not $Label) { Write-Host "1, 2, 3 중 하나를 입력하세요."; Read-Host "Enter를 누르면 종료합니다"; exit 1 }
+}
 
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin -and -not $NoAdmin) {
@@ -20,7 +30,7 @@ $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $out = Join-Path $here "measure-$Label-$stamp"
 New-Item -ItemType Directory $out | Out-Null
 # 게임이 포커스를 잃으면 FPS를 낮추는 경우가 있어 게임 창으로 돌아갈 시간을 준다
-for ($left = 5; $left -gt 0; $left--) { Write-Host "$left 초 뒤 측정 시작. 지금 게임 창을 클릭하세요."; Start-Sleep 1 }
+for ($left = 10; $left -gt 0; $left--) { Write-Host "$left 초 뒤 측정 시작. 지금 게임 화면으로 돌아가 게임을 진행하세요."; Start-Sleep 1 }
 Write-Host "[$Label] $Seconds 초 동안 측정합니다. 게임 화면을 그대로 두세요."
 
 $presentMon = Get-ChildItem $here -Filter 'PresentMon*.exe' | Select-Object -First 1

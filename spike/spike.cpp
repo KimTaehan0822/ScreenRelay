@@ -20,6 +20,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <iostream>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -358,8 +359,37 @@ static void RunOutput(HWND hwnd, UINT width, UINT height, IDXGIAdapter1* adapter
     }
 }
 
+static int Ask(const char* question, int suggested) {
+    printf("%s [그냥 Enter = %d]: ", question, suggested);
+    fflush(stdout);
+    std::string line;
+    if (!std::getline(std::cin, line) || line.empty()) return suggested;
+    return atoi(line.c_str());
+}
+
+// 더블클릭으로 실행하면 오류가 나도 창이 바로 닫히지 않게 한다
+static int Fail() {
+    printf("\nEnter를 누르면 종료합니다.");
+    fflush(stdout);
+    std::string line;
+    std::getline(std::cin, line);
+    return 1;
+}
+
+static int Run(int argc, wchar_t** argv);
+
 int wmain(int argc, wchar_t** argv) {
+    try {
+        return Run(argc, argv);
+    } catch (const winrt::hresult_error& error) {
+        Log("error hr=0x%08X %s", static_cast<unsigned>(error.code().value), Utf8(std::wstring(error.message())).c_str());
+        return Fail();
+    }
+}
+
+static int Run(int argc, wchar_t** argv) {
     SetConsoleOutputCP(CP_UTF8);
+    SetConsoleCP(CP_UTF8);
     std::wstring capture;
     int sourceIndex = -1, outputIndex = -1;
     for (int i = 1; i + 1 < argc; i += 2) {
@@ -371,8 +401,9 @@ int wmain(int argc, wchar_t** argv) {
 
     winrt::init_apartment(winrt::apartment_type::multi_threaded);
     auto displays = EnumerateDisplays();
+    const bool interactive = argc == 1;  // 더블클릭으로 실행한 경우
     if (capture.empty()) {
-        printf("사용법: spike.exe --capture wgc|dda --source <번호> --output <번호>\n종료: 이 콘솔에서 Ctrl+C\n\n");
+        printf("hdr-mirror 시험 프로그램\n종료: 이 창을 닫거나 Ctrl+C\n\n");
         for (size_t i = 0; i < displays.size(); ++i) {
             const auto& d = displays[i];
             const RECT& r = d.desc.DesktopCoordinates;
@@ -384,13 +415,20 @@ int wmain(int argc, wchar_t** argv) {
                    Utf8(d.desc.DeviceName).c_str(), r.right - r.left, r.bottom - r.top, mode.dmDisplayFrequency, d.hdr ? "켜짐" : "꺼짐",
                    Utf8(d.adapterName).c_str());
         }
-        return 0;
+        if (!interactive) return 0;
+        int suggestedSource = 0;
+        for (size_t i = 0; i < displays.size(); ++i)
+            if (displays[i].hdr) { suggestedSource = static_cast<int>(i); break; }
+        printf("\n");
+        sourceIndex = Ask("캡처할 게임 모니터 번호", suggestedSource);
+        outputIndex = Ask("내보낼 캡처보드 쪽 번호", suggestedSource == 0 ? 1 : 0);
+        capture = Ask("캡처 방식 (1=WGC, 2=DDA)", 1) == 2 ? L"dda" : L"wgc";
     }
     const int count = static_cast<int>(displays.size());
     if ((capture != L"wgc" && capture != L"dda") || sourceIndex < 0 || sourceIndex >= count || outputIndex < 0 ||
         outputIndex >= count || sourceIndex == outputIndex) {
-        printf("인자가 잘못되었습니다. 인자 없이 실행해 번호를 확인하세요. 캡처와 출력 번호는 서로 달라야 합니다.\n");
-        return 1;
+        printf("번호가 잘못되었습니다. 캡처와 출력 번호는 목록에 있는 서로 다른 번호여야 합니다.\n");
+        return Fail();
     }
     const Display source = displays[sourceIndex];
     const Display output = displays[outputIndex];
@@ -399,10 +437,14 @@ int wmain(int argc, wchar_t** argv) {
     output.adapter->GetDesc1(&outputAdapter);
     if (std::memcmp(&sourceAdapter.AdapterLuid, &outputAdapter.AdapterLuid, sizeof(LUID)) != 0) {
         printf("캡처와 출력 디스플레이가 서로 다른 그래픽카드에 있습니다. 지원하지 않습니다.\n");
-        return 1;
+        return Fail();
     }
 
-    _wfopen_s(&g_log, L"spike.log", L"a");
+    wchar_t logPath[MAX_PATH];
+    GetModuleFileNameW(nullptr, logPath, MAX_PATH);
+    wcscpy_s(wcsrchr(logPath, L'\\') + 1, MAX_PATH - (wcsrchr(logPath, L'\\') + 1 - logPath), L"spike.log");  // 실행 파일 옆에 남긴다
+    _wfopen_s(&g_log, logPath, L"a");
+    printf("\n복제를 시작합니다. 캡처보드 쪽 화면에 게임 모니터가 보여야 합니다.\n아래에 1초마다 기록이 나옵니다. 끝내려면 이 창을 닫으세요.\n\n");
     Log("--- start capture=%s source=%s hdr=%d output=%s hdr=%d", Utf8(capture).c_str(), Utf8(source.desc.DeviceName).c_str(), source.hdr,
         Utf8(output.desc.DeviceName).c_str(), output.hdr);
 
@@ -440,7 +482,7 @@ int wmain(int argc, wchar_t** argv) {
         }
     } catch (const winrt::hresult_error& error) {
         Log("capture start failed hr=0x%08X", static_cast<unsigned>(error.code().value));
-        return 1;
+        return Fail();
     }
 
     MSG message;
