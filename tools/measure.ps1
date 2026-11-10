@@ -19,6 +19,8 @@ if (-not $isAdmin -and -not $NoAdmin) {
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $out = Join-Path $here "measure-$Label-$stamp"
 New-Item -ItemType Directory $out | Out-Null
+# 게임이 포커스를 잃으면 FPS를 낮추는 경우가 있어 게임 창으로 돌아갈 시간을 준다
+for ($left = 5; $left -gt 0; $left--) { Write-Host "$left 초 뒤 측정 시작. 지금 게임 창을 클릭하세요."; Start-Sleep 1 }
 Write-Host "[$Label] $Seconds 초 동안 측정합니다. 게임 화면을 그대로 두세요."
 
 $presentMon = Get-ChildItem $here -Filter 'PresentMon*.exe' | Select-Object -First 1
