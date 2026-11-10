@@ -23,7 +23,8 @@ def frame_stats(times_ms):
 
 def summarize_presentmon(path):
     by_app = {}
-    with open(path, newline="", encoding="utf-8", errors="replace") as f:
+    # PresentMon CSV는 BOM으로 시작하고 열 이름이 msBetweenPresents처럼 소문자로 시작한다
+    with open(path, newline="", encoding="utf-8-sig", errors="replace") as f:
         for row in csv.DictReader(f):
             app = row.get("Application", "")
             by_app.setdefault(app.lower(), []).append(row)
@@ -31,16 +32,19 @@ def summarize_presentmon(path):
     games = {a: r for a, r in by_app.items() if a not in IGNORED}
     if games:
         app, rows = max(games.items(), key=lambda item: len(item[1]))
-        s = frame_stats(float(r["MsBetweenPresents"]) for r in rows if r.get("MsBetweenPresents"))
+        s = frame_stats(float(r["msBetweenPresents"]) for r in rows if r.get("msBetweenPresents"))
         if s:
             lines.append(f"  게임 {app}: 평균 {s['avg_fps']:.1f} FPS, 1% Low {s['low1_fps']:.1f} FPS ({s['frames']}프레임)")
-    if "spike.exe" in by_app:
-        rows = by_app["spike.exe"]
-        shown = [float(r["MsBetweenDisplayChange"]) for r in rows if r.get("MsBetweenDisplayChange") not in (None, "", "NA")]
-        dropped = sum(1 for r in rows if r.get("Dropped") == "1")
-        s = frame_stats(shown)
-        if s:
-            lines.append(f"  출력 spike.exe: 평균 {s['avg_fps']:.1f} FPS, 1% Low {s['low1_fps']:.1f} FPS, 드랍 {dropped}/{len(rows)}")
+    for app in ("spike.exe", "obs64.exe"):
+        chains = {}
+        for r in by_app.get(app, []):
+            chains.setdefault(r.get("SwapChainAddress"), []).append(r)
+        for chain, rows in chains.items():  # OBS는 미리보기와 프로젝터가 서로 다른 스왑체인이다
+            shown = [float(r["msBetweenDisplayChange"]) for r in rows if r.get("msBetweenDisplayChange") not in (None, "", "NA")]
+            dropped = sum(1 for r in rows if r.get("Dropped") == "1")
+            s = frame_stats(shown)
+            if s and s["frames"] > 100:
+                lines.append(f"  출력 {app} {chain}: 평균 {s['avg_fps']:.1f} FPS, 1% Low {s['low1_fps']:.1f} FPS, 드랍 {dropped}/{len(rows)}")
     return lines or ["  PresentMon 기록에서 프레임을 찾지 못했습니다"]
 
 
