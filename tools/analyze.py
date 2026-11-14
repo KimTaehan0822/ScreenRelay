@@ -60,11 +60,16 @@ def summarize_samples(path):
 
 
 def main(folder):
-    for path in sorted(glob.glob(os.path.join(folder, "*"))):
+    # 업로드된 파일(날짜-이름-시각-종류)과 게임컴에서 복사해 온 결과 폴더(measure-이름-시각/종류)를 모두 읽는다
+    paths = glob.glob(os.path.join(folder, "*")) + glob.glob(os.path.join(folder, "measure-*", "*"))
+    for path in sorted(paths):
         name = os.path.basename(path)
         match = re.match(r"\d{8}-\d{6}-(.+)-(\d{8}-\d{6})-(presentmon\.csv|samples\.csv|spike\.log)$", name)
         if not match:
-            continue
+            parent = re.match(r"measure-(.+)-(\d{8}-\d{6})$", os.path.basename(os.path.dirname(path)))
+            if not parent or name not in ("presentmon.csv", "samples.csv", "spike.log"):
+                continue
+            match = re.match(r"(.+)\|(.+)\|(.+)", f"{parent.group(1)}|{parent.group(2)}|{name}")
         label, stamp, kind = match.groups()
         print(f"[{label} {stamp}] {kind}")
         if kind == "presentmon.csv":
