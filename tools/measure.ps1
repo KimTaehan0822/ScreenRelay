@@ -1,9 +1,9 @@
-﻿# 게임컴 측정: 게임 FPS(PresentMon), CPU·GPU·메모리를 재고 결과를 송출컴 공유 페이지로 올린다.
-# 실행: measure.bat 더블클릭, 또는 powershell -ExecutionPolicy Bypass -File measure.ps1 -Label wgc
+﻿# 게임컴 측정: 게임 FPS(PresentMon), CPU·GPU·메모리, ScreenRelay 기록을 모아 한 폴더에 담는다.
+# 실행: measure.bat 더블클릭, 또는 powershell -ExecutionPolicy Bypass -File measure.ps1 -Label relay -Game ow2
 param(
     [string]$Label = '',
-    [int]$Seconds = 60,
-    [string]$Server = "http://172.30.1.5:8000",
+    [int]$Seconds = 0,  # 0이면 Ctrl+Shift+F12를 누를 때까지 잰다
+    [string]$Game = '',
     [switch]$NoAdmin  # 송출컴에서 스크립트만 시험할 때 쓴다
 )
 $ErrorActionPreference = 'Stop'
@@ -15,41 +15,61 @@ if (-not $Label) {
     Write-Host "  1 = OBS 프로젝터"
     Write-Host "  2 = 시험 프로그램 WGC"
     Write-Host "  3 = 시험 프로그램 DDA"
-    $Label = @{ '1' = 'obs'; '2' = 'wgc'; '3' = 'dda' }[(Read-Host "번호를 입력하고 Enter").Trim()]
-    if (-not $Label) { Write-Host "1, 2, 3 중 하나를 입력하세요."; Read-Host "Enter를 누르면 종료합니다"; exit 1 }
+    Write-Host "  4 = ScreenRelay"
+    $Label = @{ '1' = 'obs'; '2' = 'wgc'; '3' = 'dda'; '4' = 'relay' }[(Read-Host "번호를 입력하고 Enter").Trim()]
+    if (-not $Label) { Write-Host "1, 2, 3, 4 중 하나를 입력하세요."; Read-Host "Enter를 누르면 종료합니다"; exit 1 }
+    $Game = (Read-Host "테스트할 게임 이름 (영어나 숫자, 없으면 Enter)").Trim()
 }
 
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin -and -not $NoAdmin) {
     # PresentMon이 다른 프로그램의 프레임을 보려면 관리자 권한이 필요하다
-    Start-Process powershell -Verb RunAs -ArgumentList "-NoExit -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Label $Label -Seconds $Seconds -Server $Server"
+    Start-Process powershell -Verb RunAs -ArgumentList "-NoExit -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Label $Label -Seconds $Seconds -Game `"$Game`""
     exit
 }
 
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-$out = Join-Path $here "measure-$Label-$stamp"
+$safeGame = $Game -replace '[^\w-]', ''
+$tag = if ($safeGame) { "$Label-$safeGame" } else { $Label }
+$out = Join-Path $here "measure-$tag-$stamp"
 New-Item -ItemType Directory $out | Out-Null
 # 게임이 포커스를 잃으면 FPS를 낮추는 경우가 있어 게임 창으로 돌아갈 시간을 준다
 for ($left = 10; $left -gt 0; $left--) { Write-Host "$left 초 뒤 측정 시작. 지금 게임 화면으로 돌아가 게임을 진행하세요."; Start-Sleep 1 }
-Write-Host "[$Label] $Seconds 초 동안 측정합니다. 게임 화면을 그대로 두세요."
+if ($Seconds -gt 0) { Write-Host "[$tag] $Seconds 초 동안 측정합니다." }
+else { Write-Host "[$tag] 측정 중입니다. 끝내려면 게임 안에서 Ctrl+Shift+F12를 누르세요. (이 창에서는 Enter)" }
 
 $presentMon = Get-ChildItem $here -Filter 'PresentMon*.exe' | Select-Object -First 1
 $pm = $null
 if ($presentMon) {
-    $pmArgs = "--output_file `"$out\presentmon.csv`" --v1_metrics --timed $Seconds --terminate_after_timed --stop_existing_session --no_console_stats"
+    $pmArgs = "--output_file `"$out\presentmon.csv`" --v1_metrics --session_name ScreenRelayMeasure --stop_existing_session --no_console_stats"
     $pm = Start-Process $presentMon.FullName -ArgumentList $pmArgs -WindowStyle Hidden -PassThru
 } else {
     Write-Host "PresentMon*.exe가 이 폴더에 없어 게임 FPS는 재지 않습니다."
 }
 
+Add-Type -Namespace Win32 -Name Keys -MemberDefinition '[DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key);'
+# 게임이 전체 화면이어도 눌림을 알 수 있게 키보드 상태를 직접 본다 (Ctrl=0x11, Shift=0x10, F12=0x7B)
+function Test-StopKey {
+    $held = { param($k) ([Win32.Keys]::GetAsyncKeyState($k) -band 0x8000) -ne 0 }
+    if ((& $held 0x11) -and (& $held 0x10) -and (& $held 0x7B)) { return $true }
+    try { if ([Console]::KeyAvailable -and [Console]::ReadKey($true).Key -eq 'Enter') { return $true } } catch {}
+    return $false
+}
+
 $cores = [Environment]::ProcessorCount
-$watch = 'obs64', 'spike'
+$watch = 'obs64', 'spike', 'ScreenRelay'
 $previous = @{}
 $rows = New-Object System.Collections.Generic.List[string]
-$rows.Add('time,cpu_total,gpu_3d,obs_cpu,obs_mem_mb,spike_cpu,spike_mem_mb')
+$rows.Add('time,cpu_total,gpu_3d,obs_cpu,obs_mem_mb,spike_cpu,spike_mem_mb,relay_cpu,relay_mem_mb')
 $clock = [Diagnostics.Stopwatch]::StartNew()
-for ($i = 0; $i -lt $Seconds; $i++) {
-    Start-Sleep -Milliseconds (1000 - ($clock.ElapsedMilliseconds % 1000))
+$stop = $false
+for ($i = 0; -not $stop -and ($Seconds -le 0 -or $i -lt $Seconds); $i++) {
+    # 1초마다 기록하고, 그 사이에는 0.05초마다 종료 키를 본다
+    $next = ($i + 1) * 1000
+    while ($clock.ElapsedMilliseconds -lt $next) {
+        if (Test-StopKey) { $stop = $true; break }
+        Start-Sleep -Milliseconds 50
+    }
     $now = $clock.Elapsed.TotalSeconds
     $cpu = (Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'").PercentProcessorTime
     # WMI 클래스 이름은 윈도우 언어와 상관없이 같아서 성능 카운터 대신 쓴다
@@ -72,30 +92,32 @@ for ($i = 0; $i -lt $Seconds; $i++) {
     $rows.Add(($cells -join ','))
 }
 $rows | Set-Content -Encoding UTF8 (Join-Path $out 'samples.csv')
+[console]::beep(880, 200)
+Write-Host "측정을 끝내는 중입니다... ($([math]::Round($clock.Elapsed.TotalSeconds))초 측정)"
 
-if ($pm) { $pm.WaitForExit(15000) | Out-Null }
-$spikeLog = Join-Path $here 'spike.log'
-if (Test-Path $spikeLog) {
-    # spike.exe가 실행 중이면 로그를 쓰고 있어서 Copy-Item이 실패하므로, 쓰기를 허용한 채로 읽는다
+if ($pm) {
+    # 세션을 멈추면 PresentMon이 남은 기록을 파일에 쓰고 스스로 끝난다
+    Start-Process $presentMon.FullName -ArgumentList '--session_name ScreenRelayMeasure --terminate_existing_session' -WindowStyle Hidden -Wait
+    if (-not $pm.WaitForExit(15000)) { $pm.Kill() }
+}
+
+# 프로그램이 실행 중이면 로그를 쓰고 있어서 Copy-Item이 실패하므로, 쓰기를 허용한 채로 읽는다
+function Copy-SharedLog($path, $name) {
+    if (-not (Test-Path $path)) { return }
     try {
-        $source = [IO.File]::Open($spikeLog, 'Open', 'Read', 'ReadWrite')
+        $source = [IO.File]::Open($path, 'Open', 'Read', 'ReadWrite')
         try {
-            $target = [IO.File]::Create((Join-Path $out 'spike.log'))
+            $target = [IO.File]::Create((Join-Path $out $name))
             try { $source.CopyTo($target) } finally { $target.Dispose() }
         } finally { $source.Dispose() }
     } catch {
-        Write-Host "  spike.log 복사 실패: $($_.Exception.Message) (나중에 spike를 끄고 직접 복사하세요)"
+        Write-Host "  $name 복사 실패: $($_.Exception.Message) (나중에 직접 복사하세요)"
     }
 }
+Copy-SharedLog (Join-Path $here 'spike.log') 'spike.log'
+Copy-SharedLog (Join-Path $env:APPDATA 'ScreenRelay\stats.log') 'stats.log'
 
-Write-Host "측정 끝. 송출컴으로 올립니다..."
-foreach ($file in Get-ChildItem $out -File) {
-    $name = [uri]::EscapeDataString("$Label-$stamp-$($file.Name)")
-    try {
-        Invoke-WebRequest -UseBasicParsing -Method Post -InFile $file.FullName -Uri "$Server/upload?name=$name" | Out-Null
-        Write-Host "  올림: $($file.Name)"
-    } catch {
-        Write-Host "  실패: $($file.Name) - $($_.Exception.Message)  (파일은 $out 에 남아 있습니다)"
-    }
-}
+Write-Host "측정 끝. 결과 폴더: $out"
+Write-Host "이 폴더를 통째로 송출컴의 hdr-share\uploads 로 옮겨 주세요."
+explorer.exe "/select,$out"
 Write-Host "완료. 이 창은 닫아도 됩니다."

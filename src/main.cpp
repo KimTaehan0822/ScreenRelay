@@ -13,6 +13,9 @@
 #include "displays.h"
 #include "mirror.h"
 
+// 리바튜너(RTSS)는 이 export가 있는 exe에는 FPS 표시를 붙이지 않는다. 출력 화면은 방송에 나가므로 막는다.
+extern "C" __declspec(dllexport) unsigned long RTSSHooksCompatibility = 0;
+
 namespace {
 
 constexpr UINT WM_TRAY = WM_APP + 1;
@@ -215,6 +218,7 @@ void RecoverTick() {
             g_applyFailedKey = key;
         }
     }
+    g_mirror.SetSdrWhiteNits(source->sdrWhiteNits);  // "SDR 콘텐츠 밝기" 슬라이더를 바꾸면 1초 안에 따라간다
     if (g_restartNeeded || !g_mirror.IsRunning()) {
         if (GetTickCount64() < g_retryAfter) return;
         // 시작 직후 끊기는 경우(Start는 성공을 돌려줌)에도 매초 창을 만들었다 지우지 않게 다음 시도를 미룬다

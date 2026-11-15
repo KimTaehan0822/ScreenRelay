@@ -14,6 +14,7 @@ struct DisplayInfo {
     std::wstring friendlyName;  // EDID의 모니터 이름
     RECT rect{};
     bool hdrOn = false;
+    float sdrWhiteNits = 80;  // Windows "SDR 콘텐츠 밝기". HDR 화면을 SDR로 바꿀 때 기준 흰색
 };
 
 std::vector<DisplayInfo> EnumerateDisplays();

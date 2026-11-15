@@ -21,6 +21,9 @@ struct RectF {
 };
 RectF ComputeLetterbox(uint32_t srcW, uint32_t srcH, uint32_t dstW, uint32_t dstH);
 
+// DISPLAYCONFIG_SDR_WHITE_LEVEL 값을 니트로 바꾼다 (Windows "SDR 콘텐츠 밝기")
+float SdrWhiteNits(unsigned long level);
+
 struct Config {
     std::wstring sourcePath, outputPath;
     uint32_t refreshHz = 0;  // 60 또는 120

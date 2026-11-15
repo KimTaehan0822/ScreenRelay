@@ -17,6 +17,8 @@
 - **[제안] WGC `MinUpdateInterval`을 출력 주기(1/주사율 − 0.5ms)로 설정한다.** 기본값은 초당 약 60으로 제한되어 120Hz의 이점이 사라진다.
 - **[제안] GPU 우선순위는 기본값으로 둔다.** 높여도 이득이 없고 캡처 최저값이 나빠졌다.
 - **[제안] 출력 루프의 `missed` 통계는 시험 버전 계산이 잘못되어 있었다.** 본 프로그램은 `PresentRefreshCount` 증가량에서 `PresentCount` 증가량을 빼되, 이전 값이 없거나 `DISJOINT`이면 그 구간을 건너뛴다.
+- **[수정] HDR→SDR 변환을 OBS "SDR 강제"와 같은 방식으로 바꾼다.** 크롬 유튜브 영상의 밝은 부분이 Windows 변환(B8G8R8A8 캡처)에서 하얗게 날아갔고, OBS 디스플레이 캡처(DXGI)+SDR 강제는 정상이었다. OBS는 FP16(scRGB)으로 받아 `80 / SDR 기준 흰색 니트`를 곱하고 sRGB로 내보낸다. 원본 모니터 HDR이 켜져 있으면 WGC를 `R16G16B16A16Float`로 받고, 셰이더에서 같은 계산을 한 뒤 sRGB 렌더 타깃 뷰로 출력한다. SDR 기준 흰색은 `DISPLAYCONFIG_SDR_WHITE_LEVEL`로 읽고 1초마다 다시 읽는다. HDR이 꺼진 모니터는 이전처럼 B8G8R8A8로 받는다.
+- **[수정] 리바튜너(RTSS) FPS 표시를 막는다.** 출력 창이 Direct3D라 RTSS가 게임으로 보고 FPS를 그렸다. exe에 `RTSSHooksCompatibility = 0`을 export하면 RTSS가 붙지 않는다. 사용자가 RTSS에서 `ForceHooking=1`을 켜면 다시 붙는다.
 
 ## 1. 목적과 이유
 

@@ -10,7 +10,7 @@ import statistics
 import sys
 
 UPLOADS = r"C:\Users\Kimtan_StreamPC\hdr-share\uploads"
-IGNORED = {"dwm.exe", "obs64.exe", "spike.exe", "presentmon-2.6.0-x64.exe"}
+IGNORED = {"dwm.exe", "obs64.exe", "spike.exe", "screenrelay.exe", "presentmon-2.6.0-x64.exe"}
 
 
 def frame_stats(times_ms):
@@ -35,7 +35,7 @@ def summarize_presentmon(path):
         s = frame_stats(float(r["msBetweenPresents"]) for r in rows if r.get("msBetweenPresents"))
         if s:
             lines.append(f"  게임 {app}: 평균 {s['avg_fps']:.1f} FPS, 1% Low {s['low1_fps']:.1f} FPS ({s['frames']}프레임)")
-    for app in ("spike.exe", "obs64.exe"):
+    for app in ("spike.exe", "obs64.exe", "screenrelay.exe"):
         chains = {}
         for r in by_app.get(app, []):
             chains.setdefault(r.get("SwapChainAddress"), []).append(r)
@@ -52,7 +52,7 @@ def summarize_samples(path):
     with open(path, newline="", encoding="utf-8-sig") as f:
         rows = list(csv.DictReader(f))
     lines = []
-    for column in ("cpu_total", "gpu_3d", "obs_cpu", "obs_mem_mb", "spike_cpu", "spike_mem_mb"):
+    for column in ("cpu_total", "gpu_3d", "obs_cpu", "obs_mem_mb", "spike_cpu", "spike_mem_mb", "relay_cpu", "relay_mem_mb"):
         values = [float(r[column]) for r in rows if r.get(column) not in (None, "")]
         if values:
             lines.append(f"  {column}: 평균 {statistics.mean(values):.1f}, 최대 {max(values):.1f}")
@@ -64,10 +64,10 @@ def main(folder):
     paths = glob.glob(os.path.join(folder, "*")) + glob.glob(os.path.join(folder, "measure-*", "*"))
     for path in sorted(paths):
         name = os.path.basename(path)
-        match = re.match(r"\d{8}-\d{6}-(.+)-(\d{8}-\d{6})-(presentmon\.csv|samples\.csv|spike\.log)$", name)
+        match = re.match(r"\d{8}-\d{6}-(.+)-(\d{8}-\d{6})-(presentmon\.csv|samples\.csv|spike\.log|stats\.log)$", name)
         if not match:
             parent = re.match(r"measure-(.+)-(\d{8}-\d{6})$", os.path.basename(os.path.dirname(path)))
-            if not parent or name not in ("presentmon.csv", "samples.csv", "spike.log"):
+            if not parent or name not in ("presentmon.csv", "samples.csv", "spike.log", "stats.log"):
                 continue
             match = re.match(r"(.+)\|(.+)\|(.+)", f"{parent.group(1)}|{parent.group(2)}|{name}")
         label, stamp, kind = match.groups()

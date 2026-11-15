@@ -122,3 +122,5 @@ IconColor StatusColor(uint32_t fps, uint32_t targetHz, bool connected) {
     if (!connected) return IconColor::Red;
     return fps * 100 >= targetHz * 95 ? IconColor::Green : IconColor::Orange;
 }
+
+float SdrWhiteNits(unsigned long level) { return level ? level * 80.f / 1000.f : 80.f; }

@@ -83,7 +83,15 @@ static void TestStatusText() {
     assert(StatusText(0, 0, false) == L"연결 끊김 · 디스플레이를 기다리는 중");
 }
 
+static void TestSdrWhite() {
+    // Windows는 1000을 80니트로 보고한다. 값을 못 읽으면(0) 기본 80니트로 본다
+    assert(SdrWhiteNits(1000) == 80.f);
+    assert(SdrWhiteNits(2500) == 200.f);
+    assert(SdrWhiteNits(0) == 80.f);
+}
+
 int main() {
+    TestSdrWhite();
     TestAutostartCommand();
     TestStatusText();
     TestModes();

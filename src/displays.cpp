@@ -23,6 +23,9 @@ std::vector<DisplayInfo> EnumerateDisplays() {
         DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO color{};
         color.header = {DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO, sizeof(color), path.targetInfo.adapterId, path.targetInfo.id};
         if (DisplayConfigGetDeviceInfo(&color.header) == ERROR_SUCCESS) info.hdrOn = color.advancedColorEnabled;
+        DISPLAYCONFIG_SDR_WHITE_LEVEL white{};
+        white.header = {DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL, sizeof(white), path.targetInfo.adapterId, path.targetInfo.id};
+        if (DisplayConfigGetDeviceInfo(&white.header) == ERROR_SUCCESS) info.sdrWhiteNits = SdrWhiteNits(white.SDRWhiteLevel);
         const UINT32 modeIndex = path.sourceInfo.modeInfoIdx;
         if (modeIndex < modeCount && modes[modeIndex].infoType == DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE) {
             const auto& m = modes[modeIndex].sourceMode;

@@ -58,7 +58,9 @@ VsOut VsMain(uint id : SV_VertexID) {
     o.position = float4(o.uv * float2(2, -2) + float2(-1, 1), 0, 1);
     return o;
 }
-float4 PsMain(VsOut i) : SV_Target { return float4(source.Sample(linearSampler, i.uv).rgb, 1); }
+cbuffer Params : register(b0) { float scale; };
+// HDR 원본(scRGB, 1.0 = 80니트)이면 scale = 80 / SDR 기준 흰색. OBS "SDR 강제"와 같은 계산이다
+float4 PsMain(VsOut i) : SV_Target { return float4(source.Sample(linearSampler, i.uv).rgb * scale, 1); }
 )";
 
 static LRESULT CALLBACK OutputWndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
@@ -101,6 +103,8 @@ struct Mirror::Impl {
     std::atomic<uint64_t> generation{0};  // Stop마다 올린다. 늦게 도착한 이전 세션의 콜백을 걸러 낸다
     winrt::event_token frameToken{};
     uint32_t outputHz = 0;
+    bool hdr = false;  // 원본 모니터 HDR이 켜져 있으면 FP16으로 받아 직접 SDR로 바꾼다
+    std::atomic<float> sdrWhiteNits{80};
     bool running = false;
     std::thread renderThread;
     HWND hwnd = nullptr;
@@ -148,7 +152,8 @@ void Mirror::Impl::StartCapture(HMONITOR monitor) {
     winrt::check_hresult(CreateDirect3D11DeviceFromDXGIDevice(device.as<IDXGIDevice>().get(), inspectable.put()));
     winrtDevice = inspectable.as<wdx::Direct3D11::IDirect3DDevice>();
 
-    constexpr auto format = wdx::DirectXPixelFormat::B8G8R8A8UIntNormalized;  // Windows의 HDR→SDR 변환을 쓴다
+    // Windows가 해 주는 HDR→SDR 변환은 영상의 밝은 부분이 하얗게 날아갔다. HDR이면 원본을 받아 셰이더에서 바꾼다
+    const auto format = hdr ? wdx::DirectXPixelFormat::R16G16B16A16Float : wdx::DirectXPixelFormat::B8G8R8A8UIntNormalized;
     const auto size = item.Size();
     pool = wgc::Direct3D11CaptureFramePool::CreateFreeThreaded(winrtDevice, format, 2, size);
     const uint64_t gen = generation;
@@ -220,7 +225,12 @@ void Mirror::Impl::RenderLoop(UINT width, UINT height, com_ptr<IDXGIAdapter1> ad
     com_ptr<ID3D11Texture2D> backBuffer;
     winrt::check_hresult(swapChain->GetBuffer(0, IID_PPV_ARGS(backBuffer.put())));
     com_ptr<ID3D11RenderTargetView> rtv;
-    winrt::check_hresult(device->CreateRenderTargetView(backBuffer.get(), nullptr, rtv.put()));
+    // HDR이면 셰이더가 선형 값을 내므로 sRGB 뷰로 감마를 씌운다(1을 넘는 값은 여기서 잘린다)
+    D3D11_RENDER_TARGET_VIEW_DESC rtvDesc{hdr ? DXGI_FORMAT_B8G8R8A8_UNORM_SRGB : DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_RTV_DIMENSION_TEXTURE2D};
+    winrt::check_hresult(device->CreateRenderTargetView(backBuffer.get(), &rtvDesc, rtv.put()));
+    D3D11_BUFFER_DESC paramsDesc{16, D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER};
+    com_ptr<ID3D11Buffer> params;
+    winrt::check_hresult(device->CreateBuffer(&paramsDesc, nullptr, params.put()));
 
     auto compile = [](const char* entry, const char* target) {
         com_ptr<ID3DBlob> code, errors;
@@ -251,7 +261,7 @@ void Mirror::Impl::RenderLoop(UINT width, UINT height, com_ptr<IDXGIAdapter1> ad
         HRESULT hr;
         {
             std::lock_guard lock(ctxMutex);
-            if (latest && latestW == width && latestH == height) {
+            if (!hdr && latest && latestW == width && latestH == height) {
                 ctx->CopyResource(backBuffer.get(), latest.get());  // 같은 크기면 스케일링 없이 복사
             } else {
                 ID3D11RenderTargetView* targets[] = {rtv.get()};
@@ -268,6 +278,10 @@ void Mirror::Impl::RenderLoop(UINT width, UINT height, com_ptr<IDXGIAdapter1> ad
                     ID3D11SamplerState* samplers[] = {sampler.get()};
                     ctx->PSSetShaderResources(0, 1, views);
                     ctx->PSSetSamplers(0, 1, samplers);
+                    const float scale[4] = {hdr ? 80.f / std::max(sdrWhiteNits.load(), 1.f) : 1.f};
+                    ctx->UpdateSubresource(params.get(), 0, nullptr, scale, 0, 0);
+                    ID3D11Buffer* buffers[] = {params.get()};
+                    ctx->PSSetConstantBuffers(0, 1, buffers);
                     ctx->Draw(3, 0);
                     ID3D11ShaderResourceView* none[] = {nullptr};
                     ctx->PSSetShaderResources(0, 1, none);
@@ -341,6 +355,8 @@ bool Mirror::Start(const DisplayInfo& source, const DisplayInfo& output) {
     m.presented = 0;
     auto mode = CurrentMode(output.gdiName);
     m.outputHz = mode && mode->dmFrequency > 1 ? mode->dmFrequency : 60;
+    m.hdr = source.hdrOn;
+    m.sdrWhiteNits = source.sdrWhiteNits;
     try {
         D3D_FEATURE_LEVEL level{};
         winrt::check_hresult(D3D11CreateDevice(sourceAdapter.get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
@@ -387,7 +403,8 @@ bool Mirror::Start(const DisplayInfo& source, const DisplayInfo& output) {
         return false;
     }
     m.running = true;
-    AppLog("started %ls -> %ls @ %uHz", source.friendlyName.c_str(), output.friendlyName.c_str(), m.outputHz);
+    AppLog("started %ls -> %ls @ %uHz hdr=%d sdrWhite=%.0f", source.friendlyName.c_str(), output.friendlyName.c_str(), m.outputHz, m.hdr,
+           source.sdrWhiteNits);
     return true;
 }
 
@@ -428,3 +445,4 @@ bool Mirror::IsLost() const { return impl_->running && impl_->lost; }
 uint32_t Mirror::CaptureFps() const { return impl_->captureFps; }
 uint32_t Mirror::OutputFps() const { return impl_->outputFps; }
 uint32_t Mirror::OutputHz() const { return impl_->outputHz; }
+void Mirror::SetSdrWhiteNits(float nits) { impl_->sdrWhiteNits = nits; }

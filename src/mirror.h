@@ -23,6 +23,7 @@ public:
     uint32_t CaptureFps() const;  // 직전 1초 동안의 값
     uint32_t OutputFps() const;
     uint32_t OutputHz() const;
+    void SetSdrWhiteNits(float nits);  // HDR 원본을 SDR로 바꿀 때 기준 흰색
 
 private:
     struct Impl;
