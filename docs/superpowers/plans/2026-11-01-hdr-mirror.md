@@ -10,6 +10,16 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-01-hdr-mirror-design.md`
 
+## 시험 이후 변경 (2026-11-16, 아래 작업보다 우선)
+
+설계 0장을 따른다. 1단계(Task 0, Task 1, 게이트)는 끝났다. 2단계 작업은 다음처럼 바뀐다.
+
+- **Task 2:** `DisplayMode`, `NormalizeModes`, `FormatMode`는 그대로 둔다. 추가: `std::optional<DisplayMode> PickRefreshMode(const std::vector<DisplayMode>& modes, uint32_t width, uint32_t height, uint32_t targetHz)` — 같은 해상도에서 `dmFrequency`가 `targetHz` 또는 `targetHz - 1`(59.94/119.88)인 모드를 고르고, 정확히 같은 값을 우선한다. 테스트: `{2560,1440,60}`과 `{2560,1440,59}`가 있으면 60을, `{2560,1440,119}`만 있으면 119를, 해당 해상도에 없으면 `nullopt`. `Config`의 `mode`는 `uint32_t refreshHz`(60 또는 120)로 바꾼다. `LoadConfig`는 60과 120 외의 값을 거부한다.
+- **Task 3:** `EnumerateModes`는 `PickRefreshMode`의 입력으로만 쓴다.
+- **Task 4:** WGC 경로만 옮긴다. 세션 생성 후 `MinUpdateInterval(TimeSpan{10'000'000 / 출력Hz - 5'000})`을 설정하고, 출력 디스플레이의 주사율이 바뀌면(`WM_DISPLAYCHANGE`) 다시 설정한다. GPU 우선순위 코드는 옮기지 않는다. `missed` 계산은 설계 0장대로 고친다.
+- **Task 6:** "선택 창"을 **설정 창**으로 바꾼다. 콤보 상자 3개 대신: 게임 모니터 콤보, 캡처보드 쪽 콤보, 주사율 라디오 버튼 2개(60Hz/120Hz, 해당 모드가 없으면 비활성), 자동 실행 체크 상자, 상태 줄, 적용·닫기 버튼. 상태 줄은 1초마다 갱신한다(`캡처 109 / 출력 120 · 연결됨`). 트레이 툴팁에도 같은 상태를 쓴다. 화면 작업이므로 구현 전에 frontend-design 스킬을 따른다.
+- **Task 7:** 최종 비교는 60Hz와 120Hz 두 조건에서 한다.
+
 ## Global Constraints
 
 - Windows 11 25H2 게임컴에서 실행한다. 관리자 권한을 요구하지 않는다.
