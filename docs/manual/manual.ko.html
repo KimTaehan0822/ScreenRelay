@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>ScreenRelay 사용설명서</title>
+<link rel="stylesheet" href="manual.css">
+</head>
+<body>
+<h1>ScreenRelay 사용설명서</h1>
+<p>v0.1.0 · <time datetime="2026-11-16">2026-11-16</time></p>
+<p>게임 모니터의 화면을 캡처보드 쪽 디스플레이로 그대로 내보내는 Windows 화면 미러링 프로그램입니다. 투컴 방송에서 OBS 프로젝터 대신 씁니다. HDR 화면은 OBS의 <strong>SDR 강제</strong>와 같은 방식으로 SDR로 바꿔서 보냅니다.</p>
+<p>만든 사람: <strong>김탄2</strong></p>
+
+<section><h2>준비물</h2>
+<table><thead><tr><th>항목</th><th>필요한 것</th></tr></thead><tbody>
+<tr><td>컴퓨터</td><td>Windows 11 (24H2 이상 권장)</td></tr>
+<tr><td>디스플레이 연결</td><td>게임 모니터와 캡처보드 쪽 디스플레이가 <strong>같은 그래픽카드</strong>에 연결되어 있음</td></tr>
+<tr><td>디스플레이 모드</td><td>Windows 디스플레이 설정이 <strong>확장</strong> 모드</td></tr>
+<tr><td>프로그램</td><td><code>ScreenRelay.exe</code> 하나 (설치 필요 없음)</td></tr>
+</tbody></table>
+<p>24H2보다 오래된 Windows에서는 120Hz로 내보내도 캡처가 초당 60번 정도로 제한될 수 있습니다. Windows 10에서는 시험하지 않았습니다.</p>
+</section>
+
+<section><h2>1단계: 디스플레이를 확장 모드로 두기</h2>
+<ol>
+<li><p>바탕화면을 오른쪽 클릭하고 <strong>디스플레이 설정</strong>을 엽니다.</p></li>
+<li><p><strong>여러 디스플레이</strong>에서 <strong>이 디스플레이 확장</strong>을 고릅니다.</p></li>
+<li><p>캡처보드 쪽 디스플레이의 HDR은 꺼 두는 것을 권장합니다. 게임 모니터의 HDR은 켜 두어도 됩니다.</p></li>
+</ol>
+</section>
+
+<section><h2>2단계: 실행하고 설정하기</h2>
+<ol>
+<li><p><code>ScreenRelay.exe</code>를 원하는 폴더에 두고 더블클릭합니다. 관리자 권한은 필요 없습니다.</p></li>
+<li><p>처음 실행하면 <strong>ScreenRelay 설정</strong> 창이 열립니다. 아래 항목을 고릅니다.</p></li>
+</ol>
+<table><thead><tr><th>항목</th><th>고르는 것</th></tr></thead><tbody>
+<tr><td>캡처할 게임 모니터</td><td>게임을 하는 모니터. HDR이 켜진 모니터가 미리 골라져 있습니다.</td></tr>
+<tr><td>내보낼 캡처보드 쪽 디스플레이</td><td>캡처보드로 들어가는 디스플레이. 게임 모니터와 다른 것이어야 합니다.</td></tr>
+<tr><td>출력 주사율</td><td>60Hz 또는 120Hz. 캡처보드 쪽 디스플레이의 현재 해상도에서 쓸 수 없는 값은 고를 수 없습니다.</td></tr>
+<tr><td>Windows 시작 시 자동 실행</td><td>켜 두면 Windows에 로그인할 때 저절로 실행됩니다.</td></tr>
+</tbody></table>
+<ol start="3">
+<li><p><strong>적용</strong>을 누릅니다. 캡처보드 쪽 디스플레이에 게임 화면이 나오기 시작합니다.</p></li>
+</ol>
+</section>
+
+<section><h2>3단계: 주사율 확인하기</h2>
+<p>적용하면서 캡처보드 쪽 디스플레이의 주사율이 바뀌면, 설정 창의 버튼이 <strong>유지</strong>와 <strong>되돌리기</strong>로 바뀝니다.</p>
+<ol>
+<li><p>캡처보드 쪽 화면(방송 프로그램의 미리보기 등)이 정상으로 나오는지 봅니다.</p></li>
+<li><p>정상이면 15초 안에 <strong>유지</strong>를 누릅니다.</p></li>
+<li><p>화면이 나오지 않거나 이상하면 <strong>되돌리기</strong>를 누르거나 그냥 기다립니다. 15초가 지나면 이전 주사율로 돌아갑니다.</p></li>
+</ol>
+<p>마지막으로 <strong>닫기</strong>를 눌러 설정 창을 닫습니다. 이후에는 설정 창이 저절로 뜨지 않고, 저장된 설정대로 바로 화면을 보냅니다.</p>
+</section>
+
+<section><h2>4단계: 작업 표시줄 아이콘이 늘 보이게 하기</h2>
+<p>ScreenRelay는 창 대신 작업 표시줄 오른쪽에 숫자 아이콘 2개를 띄웁니다. Windows 11은 새 아이콘을 숨김 영역(^)에 넣으므로, 늘 보이게 바꿔 두면 편합니다.</p>
+<ol>
+<li><p>Windows <strong>설정 → 개인 설정 → 작업 표시줄</strong>을 엽니다.</p></li>
+<li><p><strong>기타 시스템 트레이 아이콘</strong>을 펼칩니다.</p></li>
+<li><p><code>ScreenRelay</code> 두 개를 모두 켭니다.</p></li>
+</ol>
+</section>
+
+<section><h2>FPS 아이콘 보는 법</h2>
+<table><thead><tr><th>아이콘</th><th>뜻</th></tr></thead><tbody>
+<tr><td>색 배경에 흰 숫자</td><td>초당 캡처 수: 게임 화면을 1초에 몇 장 받았는지</td></tr>
+<tr><td>어두운 배경에 색 숫자</td><td>초당 출력 수: 캡처보드 쪽으로 1초에 몇 장 내보냈는지</td></tr>
+</tbody></table>
+<table><thead><tr><th>색</th><th>뜻</th></tr></thead><tbody>
+<tr><td>초록</td><td>목표 주사율의 95% 이상</td></tr>
+<tr><td>주황</td><td>목표 주사율의 95% 미만</td></tr>
+<tr><td>빨강 <code>--</code></td><td>디스플레이를 기다리는 중 (연결 끊김)</td></tr>
+</tbody></table>
+<p>캡처 수는 게임이 새로 그린 화면만 셉니다. 게임이 초당 90장을 그리면 캡처도 90 근처가 되므로, 이때 캡처 아이콘이 주황이어도 정상입니다. 출력 수는 늘 목표 주사율(60 또는 120) 근처여야 합니다.</p>
+<p>아이콘에 마우스를 올리면 자세한 상태가 나오고, 왼쪽 클릭하면 설정 창이 열립니다. 오른쪽 클릭 메뉴에는 <strong>설정 열기</strong>, <strong>Windows 시작 시 자동 실행</strong>, <strong>종료</strong>가 있습니다.</p>
+</section>
+
+<section><h2>설정 바꾸기</h2>
+<ul>
+<li><p>작업 표시줄 아이콘을 왼쪽 클릭하거나, 오른쪽 클릭 메뉴에서 <strong>설정 열기</strong>를 누릅니다.</p></li>
+<li><p>이미 실행 중일 때 <code>ScreenRelay.exe</code>를 한 번 더 실행해도 설정 창이 열립니다. 프로그램이 두 개 뜨지는 않습니다.</p></li>
+<li><p>값을 바꾸고 <strong>적용</strong>을 누르면 바로 반영됩니다.</p></li>
+</ul>
+</section>
+
+<section><h2>HDR 화면이 너무 어둡거나 밝을 때</h2>
+<p>게임 모니터의 HDR이 켜져 있으면, ScreenRelay는 Windows의 <strong>SDR 콘텐츠 밝기</strong>를 흰색 기준으로 삼아 SDR로 바꿉니다. OBS의 SDR 강제와 같은 기준입니다.</p>
+<ol>
+<li><p>Windows <strong>설정 → 시스템 → 디스플레이</strong>에서 게임 모니터를 고르고 <strong>HDR</strong>을 엽니다.</p></li>
+<li><p><strong>SDR 콘텐츠 밝기</strong> 슬라이더를 조절합니다. 캡처보드 쪽 화면이 1초 안에 따라 바뀝니다.</p></li>
+</ol>
+<p>이 값은 게임 모니터에서 보이는 일반(SDR) 화면의 밝기도 함께 바꿉니다.</p>
+</section>
+
+<section><h2>문제가 생겼을 때</h2>
+<table><thead><tr><th>증상</th><th>확인할 것</th></tr></thead><tbody>
+<tr><td>캡처보드 쪽에 화면이 나오지 않음</td><td>디스플레이가 확장 모드인지, 두 디스플레이가 같은 그래픽카드에 연결되어 있는지 확인합니다. 아이콘이 빨강 <code>--</code>이면 디스플레이를 기다리는 중입니다.</td></tr>
+<tr><td>출력 아이콘이 자주 주황</td><td>게임이 그래픽카드를 거의 100% 쓰고 있을 수 있습니다. 게임의 FPS 제한이나 그래픽 옵션을 조금 낮춥니다.</td></tr>
+<tr><td>캡처보드 쪽 화면에 리바튜너 FPS가 보임</td><td>보통은 붙지 않습니다. 리바튜너에서 <code>ForceHooking</code>을 직접 켰다면 끕니다.</td></tr>
+<tr><td>절전, 잠금, 해상도 변경 뒤 화면이 멈춤</td><td>몇 초 안에 저절로 다시 연결됩니다. 계속 멈춰 있으면 작업 표시줄 메뉴에서 <strong>종료</strong>한 뒤 다시 실행합니다.</td></tr>
+<tr><td>설정을 저장하지 못했다는 안내</td><td><code>%APPDATA%\ScreenRelay</code> 폴더에 쓸 수 있는지 확인합니다.</td></tr>
+</tbody></table>
+<p>문의할 때는 <code>%APPDATA%\ScreenRelay\stats.log</code> 파일을 함께 보내 주세요. 1분마다 캡처·출력 속도가 기록되어 있습니다.</p>
+</section>
+
+<section><h2>지우는 방법</h2>
+<ol>
+<li><p>작업 표시줄 아이콘을 오른쪽 클릭하고 <strong>Windows 시작 시 자동 실행</strong>의 체크를 끕니다.</p></li>
+<li><p>같은 메뉴에서 <strong>종료</strong>를 누릅니다.</p></li>
+<li><p><code>ScreenRelay.exe</code>와 <code>%APPDATA%\ScreenRelay</code> 폴더를 지웁니다.</p></li>
+</ol>
+</section>
+
+<section><h2>라이선스</h2>
+<p>ScreenRelay는 MIT 라이선스로 배포됩니다 (<code>LICENSE.txt</code> 참고). 함께 쓰인 오픈소스의 라이선스는 <code>THIRD-PARTY-NOTICES.txt</code>에 있습니다. OBS, NVIDIA, RivaTuner, Windows는 각 소유자의 상표이며, ScreenRelay는 이들과 관계없는 비공식 프로젝트입니다.</p>
+<p>소스 코드: <a href="https://github.com/KimTaehan0822/ScreenRelay">github.com/KimTaehan0822/ScreenRelay</a></p>
+</section>
+</body>
+</html>

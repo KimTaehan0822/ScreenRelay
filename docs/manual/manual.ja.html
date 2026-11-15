@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>ScreenRelay 取扱説明書</title>
+<link rel="stylesheet" href="manual.css">
+</head>
+<body>
+<h1>ScreenRelay 取扱説明書</h1>
+<p>v0.1.0 · <time datetime="2026-11-16">2026-11-16</time></p>
+<p>ゲームモニターの映像をキャプチャーボード側のディスプレイへそのまま送る Windows 用の画面ミラーリングプログラムです。2PC 配信で OBS のプロジェクターの代わりに使います。HDR の映像は、OBS の <strong>SDR を強制</strong> と同じ方法で SDR に変換して送ります。</p>
+<p>作者: <strong>Kimtan2</strong></p>
+
+<section><h2>プログラムの画面は韓国語です</h2>
+<p>設定画面とトレイのメニューは、今のところ韓国語だけです。この説明書では、韓国語の表示のあとに括弧で意味を書いています。一覧は次のとおりです。</p>
+<table><thead><tr><th>画面の表示</th><th>意味</th></tr></thead><tbody>
+<tr><td>ScreenRelay 설정</td><td>ScreenRelay の設定 (ウィンドウ名)</td></tr>
+<tr><td>캡처할 게임 모니터</td><td>キャプチャーするゲームモニター</td></tr>
+<tr><td>내보낼 캡처보드 쪽 디스플레이</td><td>送り先のキャプチャーボード側ディスプレイ</td></tr>
+<tr><td>출력 주사율</td><td>出力リフレッシュレート</td></tr>
+<tr><td>Windows 시작 시 자동 실행</td><td>Windows 起動時に自動実行</td></tr>
+<tr><td>적용 / 닫기</td><td>適用 / 閉じる</td></tr>
+<tr><td>유지 / 되돌리기</td><td>維持 / 元に戻す</td></tr>
+<tr><td>설정 열기 / 종료</td><td>設定を開く / 終了 (トレイメニュー)</td></tr>
+<tr><td>캡처 / 출력 / 연결됨 / 연결 끊김</td><td>キャプチャー / 出力 / 接続中 / 切断 (ツールチップ)</td></tr>
+</tbody></table>
+</section>
+
+<section><h2>必要なもの</h2>
+<table><thead><tr><th>項目</th><th>必要なもの</th></tr></thead><tbody>
+<tr><td>パソコン</td><td>Windows 11 (24H2 以降を推奨)</td></tr>
+<tr><td>ディスプレイの接続</td><td>ゲームモニターとキャプチャーボード側ディスプレイが <strong>同じグラフィックカード</strong> につながっている</td></tr>
+<tr><td>ディスプレイのモード</td><td>Windows のディスプレイ設定が <strong>拡張</strong> モード</td></tr>
+<tr><td>プログラム</td><td><code>ScreenRelay.exe</code> ひとつ (インストール不要)</td></tr>
+</tbody></table>
+<p>24H2 より古い Windows では、120Hz で出力してもキャプチャーが毎秒 60 回ほどに制限されることがあります。Windows 10 では試験していません。</p>
+</section>
+
+<section><h2>手順 1: ディスプレイを拡張モードにする</h2>
+<ol>
+<li><p>デスクトップを右クリックして <strong>ディスプレイ設定</strong> を開きます。</p></li>
+<li><p><strong>マルチディスプレイ</strong> で <strong>表示画面を拡張する</strong> を選びます。</p></li>
+<li><p>キャプチャーボード側ディスプレイの HDR はオフにしておくことをおすすめします。ゲームモニターの HDR はオンのままでかまいません。</p></li>
+</ol>
+</section>
+
+<section><h2>手順 2: 起動して設定する</h2>
+<ol>
+<li><p><code>ScreenRelay.exe</code> を好きなフォルダーに置いてダブルクリックします。管理者権限は必要ありません。</p></li>
+<li><p>初回は <strong>ScreenRelay 설정</strong> (設定) ウィンドウが開きます。次の項目を選びます。</p></li>
+</ol>
+<table><thead><tr><th>項目</th><th>選ぶもの</th></tr></thead><tbody>
+<tr><td>캡처할 게임 모니터 (ゲームモニター)</td><td>ゲームをするモニター。HDR がオンのモニターがあらかじめ選ばれています。</td></tr>
+<tr><td>내보낼 캡처보드 쪽 디스플레이 (キャプチャーボード側ディスプレイ)</td><td>キャプチャーボードに入るディスプレイ。ゲームモニターとは別のものを選びます。</td></tr>
+<tr><td>출력 주사율 (出力リフレッシュレート)</td><td>60Hz または 120Hz。キャプチャーボード側ディスプレイの今の解像度で使えない値は選べません。</td></tr>
+<tr><td>Windows 시작 시 자동 실행 (自動実行)</td><td>オンにすると、Windows にサインインしたときに自動で起動します。</td></tr>
+</tbody></table>
+<ol start="3">
+<li><p><strong>적용</strong> (適用) を押します。キャプチャーボード側ディスプレイにゲーム映像が出始めます。</p></li>
+</ol>
+</section>
+
+<section><h2>手順 3: リフレッシュレートを確認する</h2>
+<p>適用でキャプチャーボード側ディスプレイのリフレッシュレートが変わると、設定ウィンドウのボタンが <strong>유지</strong> (維持) と <strong>되돌리기</strong> (元に戻す) に変わります。</p>
+<ol>
+<li><p>キャプチャーボード側の映像 (配信ソフトのプレビューなど) が正常に映っているか確認します。</p></li>
+<li><p>正常なら 15 秒以内に <strong>유지</strong> (維持) を押します。</p></li>
+<li><p>映らない、またはおかしい場合は <strong>되돌리기</strong> (元に戻す) を押すか、そのまま待ちます。15 秒たつと前のリフレッシュレートに戻ります。</p></li>
+</ol>
+<p>最後に <strong>닫기</strong> (閉じる) を押します。以後、設定ウィンドウは自動では開かず、保存した設定ですぐに映像を送ります。</p>
+</section>
+
+<section><h2>手順 4: タスクバーのアイコンを常に表示する</h2>
+<p>ScreenRelay はウィンドウの代わりに、タスクバーの右側に数字のアイコンを 2 つ表示します。Windows 11 は新しいアイコンを隠れた領域 (^) に入れるので、常に表示しておくと便利です。</p>
+<ol>
+<li><p>Windows の <strong>設定 → 個人用設定 → タスクバー</strong> を開きます。</p></li>
+<li><p><strong>その他のシステム トレイ アイコン</strong> を開きます。</p></li>
+<li><p><code>ScreenRelay</code> を 2 つともオンにします。</p></li>
+</ol>
+</section>
+
+<section><h2>FPS アイコンの見方</h2>
+<table><thead><tr><th>アイコン</th><th>意味</th></tr></thead><tbody>
+<tr><td>色付きの背景に白い数字</td><td>毎秒のキャプチャー数: ゲーム映像を 1 秒に何枚受け取ったか</td></tr>
+<tr><td>暗い背景に色付きの数字</td><td>毎秒の出力数: キャプチャーボード側へ 1 秒に何枚送ったか</td></tr>
+</tbody></table>
+<table><thead><tr><th>色</th><th>意味</th></tr></thead><tbody>
+<tr><td>緑</td><td>目標リフレッシュレートの 95% 以上</td></tr>
+<tr><td>オレンジ</td><td>目標リフレッシュレートの 95% 未満</td></tr>
+<tr><td>赤 <code>--</code></td><td>ディスプレイを待っている (切断)</td></tr>
+</tbody></table>
+<p>キャプチャー数は、ゲームが新しく描いた画面だけを数えます。ゲームが毎秒 90 枚描くならキャプチャーも 90 前後になるので、そのときキャプチャーのアイコンがオレンジでも正常です。出力数は常に目標リフレッシュレート (60 または 120) の近くにあるはずです。</p>
+<p>アイコンにマウスを乗せると詳しい状態が、左クリックすると設定ウィンドウが表示されます。右クリックメニューには <strong>설정 열기</strong> (設定を開く)、<strong>Windows 시작 시 자동 실행</strong> (自動実行)、<strong>종료</strong> (終了) があります。</p>
+</section>
+
+<section><h2>設定を変える</h2>
+<ul>
+<li><p>タスクバーのアイコンを左クリックするか、右クリックメニューで <strong>설정 열기</strong> (設定を開く) を選びます。</p></li>
+<li><p>起動中にもう一度 <code>ScreenRelay.exe</code> を実行しても設定ウィンドウが開きます。プログラムが 2 つ起動することはありません。</p></li>
+<li><p>値を変えて <strong>적용</strong> (適用) を押すと、すぐに反映されます。</p></li>
+</ul>
+</section>
+
+<section><h2>HDR の映像が暗すぎる・明るすぎるとき</h2>
+<p>ゲームモニターの HDR がオンのとき、ScreenRelay は Windows の <strong>SDR コンテンツの明るさ</strong> を白の基準にして SDR に変換します。OBS の SDR を強制と同じ基準です。</p>
+<ol>
+<li><p>Windows の <strong>設定 → システム → ディスプレイ</strong> でゲームモニターを選び、<strong>HDR</strong> を開きます。</p></li>
+<li><p><strong>SDR コンテンツの明るさ</strong> のスライダーを調整します。キャプチャーボード側の映像が 1 秒以内に追従します。</p></li>
+</ol>
+<p>この値は、ゲームモニターに表示される通常 (SDR) の画面の明るさも変えます。</p>
+</section>
+
+<section><h2>困ったときは</h2>
+<table><thead><tr><th>症状</th><th>確認すること</th></tr></thead><tbody>
+<tr><td>キャプチャーボード側に映像が出ない</td><td>ディスプレイが拡張モードか、2 つのディスプレイが同じグラフィックカードにつながっているかを確認します。アイコンが赤の <code>--</code> なら、ディスプレイを待っている状態です。</td></tr>
+<tr><td>出力のアイコンがよくオレンジになる</td><td>ゲームがグラフィックカードをほぼ 100% 使っている可能性があります。ゲームの FPS 上限やグラフィック設定を少し下げます。</td></tr>
+<tr><td>キャプチャーボード側の映像に RivaTuner の FPS が出る</td><td>通常は付きません。RivaTuner で <code>ForceHooking</code> を自分でオンにした場合はオフにします。</td></tr>
+<tr><td>スリープ、ロック、解像度変更のあと映像が止まる</td><td>数秒以内に自動で再接続します。止まったままなら、トレイメニューで <strong>종료</strong> (終了) してから起動し直します。</td></tr>
+<tr><td>設定を保存できなかったという表示が出る</td><td><code>%APPDATA%\ScreenRelay</code> フォルダーに書き込めるか確認します。</td></tr>
+</tbody></table>
+<p>問い合わせの際は <code>%APPDATA%\ScreenRelay\stats.log</code> を一緒に送ってください。1 分ごとのキャプチャー・出力の速度が記録されています。</p>
+</section>
+
+<section><h2>アンインストール</h2>
+<ol>
+<li><p>タスクバーのアイコンを右クリックし、<strong>Windows 시작 시 자동 실행</strong> (自動実行) のチェックを外します。</p></li>
+<li><p>同じメニューで <strong>종료</strong> (終了) を選びます。</p></li>
+<li><p><code>ScreenRelay.exe</code> と <code>%APPDATA%\ScreenRelay</code> フォルダーを削除します。</p></li>
+</ol>
+</section>
+
+<section><h2>ライセンス</h2>
+<p>ScreenRelay は MIT ライセンスで配布しています (<code>LICENSE.txt</code> を参照)。使用しているオープンソースのライセンスは <code>THIRD-PARTY-NOTICES.txt</code> にあります。OBS、NVIDIA、RivaTuner、Windows はそれぞれの所有者の商標です。ScreenRelay はこれらとは関係のない非公式プロジェクトです。</p>
+<p>ソースコード: <a href="https://github.com/KimTaehan0822/ScreenRelay">github.com/KimTaehan0822/ScreenRelay</a></p>
+</section>
+</body>
+</html>

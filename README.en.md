@@ -1,0 +1,102 @@
+# ScreenRelay
+
+[한국어](README.md) | **English** | [日本語](README.ja.md)
+
+ScreenRelay is a Windows screen mirroring program that sends your game monitor's picture to the display that feeds your capture card. It is made for two-PC streaming setups as a replacement for the OBS projector. It is a small standalone program, lighter than OBS, and built to keep the output smooth.
+
+With Windows HDR on, the "Duplicate" display mode is not available, so the usual workaround is "Extend" mode plus an OBS projector. ScreenRelay does that job instead. HDR pictures are converted to SDR the same way as OBS's **Force SDR** option.
+
+## Download
+
+Get `ScreenRelay-v<version>.zip` from the [latest release](https://github.com/KimTaehan0822/ScreenRelay/releases/latest) page and unzip it. This document and the PDF manuals describe **v0.1.0**. The zip contains:
+
+- `ScreenRelay.exe`: the program (no installation needed)
+- PDF manuals, one per language
+  - `ScreenRelay 사용설명서.pdf`: Korean
+  - `ScreenRelay Manual (English).pdf`: English
+  - `ScreenRelay 取扱説明書 (日本語).pdf`: Japanese
+- `LICENSE.txt`: the license of this program (MIT)
+- `THIRD-PARTY-NOTICES.txt`: notices for the open-source code it uses
+
+## Requirements
+
+- **Windows 11.** 24H2 or later is recommended. On older Windows, capture may be limited to about 60 frames per second even at 120Hz output. Windows 10 has not been tested.
+- **"Extend" display mode.** The game monitor and the capture card display must both be active.
+- **One graphics card.** The game monitor and the capture card display must be connected to the same graphics card.
+
+## The program's screens are in Korean
+
+The settings window and the tray menu are in Korean only for now. Use this table to find each item.
+
+| On screen | Meaning |
+|---|---|
+| ScreenRelay 설정 | ScreenRelay settings (window title) |
+| 캡처할 게임 모니터 | Game monitor to capture |
+| 내보낼 캡처보드 쪽 디스플레이 | Capture card display to send to |
+| 출력 주사율 | Output refresh rate |
+| Windows 시작 시 자동 실행 | Start with Windows |
+| 적용 / 닫기 | Apply / Close |
+| 유지 / 되돌리기 | Keep / Revert |
+| 설정 열기 / 종료 | Open settings / Exit (tray menu) |
+| 캡처 / 출력 / 연결됨 / 연결 끊김 | Capture / Output / Connected / Disconnected (tooltip) |
+
+## How to use
+
+1. Put `ScreenRelay.exe` in any folder and run it. Administrator rights are not needed.
+2. On the first run the **ScreenRelay 설정** (settings) window opens. Choose the following and press **적용** (Apply).
+   - **캡처할 게임 모니터** (game monitor to capture)
+   - **내보낼 캡처보드 쪽 디스플레이** (capture card display)
+   - **출력 주사율** (output refresh rate): 60Hz or 120Hz. A rate the capture card display can't use at its current resolution is greyed out.
+   - **Windows 시작 시 자동 실행** (start with Windows)
+3. If the refresh rate changes, press **유지** (Keep) within 15 seconds. Otherwise the previous rate comes back. This protects you if the capture card display goes blank.
+4. From then on, ScreenRelay starts when you sign in to Windows and sends the picture with the saved settings. The settings window does not open again.
+
+To change settings, left-click a ScreenRelay tray icon, or right-click it and choose **설정 열기** (Open settings). Running `ScreenRelay.exe` again while it is already running also opens the settings window.
+
+## Tray FPS icons
+
+Two number icons appear at the right end of the taskbar.
+
+| Icon | Meaning |
+|---|---|
+| White number on a colored background | Captures per second |
+| Colored number on a dark background | Frames sent per second |
+
+Green means at least 95% of the target refresh rate, orange means less, and red `--` means ScreenRelay is waiting for a display. Hover over an icon to see the details.
+
+Only new frames drawn by the game are counted as captures. If the game draws 90 frames per second, a capture count near 90 is normal.
+
+Windows 11 puts new icons in the hidden area (^). To keep them visible, turn on both `ScreenRelay` entries in **Settings → Personalization → Taskbar → Other system tray icons**.
+
+## Good to know
+
+- **HDR conversion:** When HDR is on for the game monitor, ScreenRelay uses **SDR content brightness** in Windows **Settings → System → Display → HDR** as the white level when converting to SDR. If the output looks too dark or too bright, adjust that slider. Changes apply within one second.
+- **Capture card display:** ScreenRelay covers this display with a full-screen window, so don't keep other windows there. It's best to keep HDR off on the capture card display.
+- **Automatic recovery:** ScreenRelay reconnects by itself after sleep, screen lock, resolution changes, a disconnected capture card, or a graphics driver restart.
+- **RivaTuner (RTSS):** The RivaTuner FPS overlay does not attach to ScreenRelay's output. It may still attach if you turn on `ForceHooking` in RivaTuner yourself.
+- **When the graphics card is at 100%:** If a game uses the whole graphics card, the output can stutter now and then. Lowering the game's FPS limit or graphics settings a little helps.
+- **Settings and logs:** They are in `%APPDATA%\ScreenRelay`. `config.ini` holds the settings, and `stats.log` records capture and output speed every minute. `stats.log` is deleted on the next start once it is larger than 1MB.
+
+## Uninstall
+
+1. Right-click a tray icon and uncheck **Windows 시작 시 자동 실행** (Start with Windows).
+2. Choose **종료** (Exit) in the same menu.
+3. Delete `ScreenRelay.exe` and the `%APPDATA%\ScreenRelay` folder.
+
+## Building from source
+
+You need Visual Studio 2022 Build Tools (C++), the Windows SDK, and CMake.
+
+```powershell
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release
+ctest --test-dir build -C Release
+```
+
+The result is `build\Release\ScreenRelay.exe`. The sources of the PDF manuals are in `docs/manual`.
+
+## License
+
+This program is released under the MIT License (see the `LICENSE` file). Licenses of the open-source code it uses are in `THIRD-PARTY-NOTICES.txt`.
+
+OBS, NVIDIA, RivaTuner, and Windows are trademarks of their respective owners. ScreenRelay is an unofficial project and is not affiliated with them.
