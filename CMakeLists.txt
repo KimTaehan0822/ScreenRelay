@@ -17,5 +17,5 @@ add_executable(test_core tests/test_core.cpp)
 target_link_libraries(test_core PRIVATE core)
 add_test(NAME test_core COMMAND test_core)
 
-add_executable(hdr-mirror WIN32 src/main.cpp src/displays.cpp src/app.manifest)
-target_link_libraries(hdr-mirror PRIVATE core user32)
+add_executable(hdr-mirror WIN32 src/main.cpp src/displays.cpp src/mirror.cpp src/app.manifest)
+target_link_libraries(hdr-mirror PRIVATE core d3d11 dxgi d3dcompiler windowsapp user32 gdi32 shell32 advapi32)

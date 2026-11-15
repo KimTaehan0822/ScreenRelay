@@ -1,0 +1,413 @@
+#include <unknwn.h>  // C++/WinRT가 고전 COM 인터페이스를 쓰려면 먼저 와야 한다
+
+#include "mirror.h"
+
+#include <inspectable.h>
+#include <d3d11_4.h>
+#include <dxgi1_6.h>
+#include <d3dcompiler.h>
+#include <windows.graphics.capture.interop.h>
+#include <windows.graphics.directx.direct3d11.interop.h>
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Graphics.Capture.h>
+#include <winrt/Windows.Graphics.DirectX.h>
+#include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
+#include <winrt/Windows.Security.Authorization.AppCapabilityAccess.h>
+
+#include <algorithm>
+#include <cstdarg>
+#include <cstdio>
+#include <mutex>
+#include <thread>
+
+using winrt::com_ptr;
+namespace wgc = winrt::Windows::Graphics::Capture;
+namespace wdx = winrt::Windows::Graphics::DirectX;
+
+static std::mutex g_logMutex;
+static std::filesystem::path g_logPath;
+
+void SetAppLogPath(const std::filesystem::path& path) {
+    std::lock_guard lock(g_logMutex);
+    g_logPath = path;
+}
+
+void AppLog(const char* format, ...) {
+    char line[512];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(line, sizeof(line), format, args);
+    va_end(args);
+    std::lock_guard lock(g_logMutex);
+    if (g_logPath.empty()) return;
+    FILE* file = nullptr;
+    if (_wfopen_s(&file, g_logPath.c_str(), L"a") != 0 || !file) return;
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    fprintf(file, "%04d-%02d-%02d %02d:%02d:%02d %s\n", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, line);
+    fclose(file);
+}
+
+static const char kShader[] = R"(
+Texture2D source : register(t0);
+SamplerState linearSampler : register(s0);
+struct VsOut { float4 position : SV_Position; float2 uv : TEXCOORD0; };
+VsOut VsMain(uint id : SV_VertexID) {
+    VsOut o;
+    o.uv = float2((id << 1) & 2, id & 2);
+    o.position = float4(o.uv * float2(2, -2) + float2(-1, 1), 0, 1);
+    return o;
+}
+float4 PsMain(VsOut i) : SV_Target { return float4(source.Sample(linearSampler, i.uv).rgb, 1); }
+)";
+
+static LRESULT CALLBACK OutputWndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
+    if (message == WM_MOUSEACTIVATE) return MA_NOACTIVATE;  // 클릭을 받아 버려서 게임이 포커스를 잃지 않게 한다
+    return DefWindowProcW(hwnd, message, wparam, lparam);
+}
+
+// DXGI 출력 중 GDI 이름이 같은 것을 찾는다
+static bool FindOutput(const std::wstring& gdiName, com_ptr<IDXGIAdapter1>& adapter, com_ptr<IDXGIOutput>& output) {
+    com_ptr<IDXGIFactory1> factory;
+    if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(factory.put())))) return false;
+    com_ptr<IDXGIAdapter1> a;
+    for (UINT i = 0; factory->EnumAdapters1(i, a.put()) != DXGI_ERROR_NOT_FOUND; ++i) {
+        com_ptr<IDXGIOutput> o;
+        for (UINT j = 0; a->EnumOutputs(j, o.put()) != DXGI_ERROR_NOT_FOUND; ++j) {
+            DXGI_OUTPUT_DESC desc{};
+            o->GetDesc(&desc);
+            if (gdiName == desc.DeviceName) {
+                adapter = a;
+                output = o;
+                return true;
+            }
+            o = nullptr;
+        }
+        a = nullptr;
+    }
+    return false;
+}
+
+struct Mirror::Impl {
+    com_ptr<ID3D11Device> device;
+    com_ptr<ID3D11DeviceContext> ctx;
+    std::mutex ctxMutex;  // 즉시 컨텍스트는 스레드 안전하지 않다
+    com_ptr<ID3D11Texture2D> latest;
+    com_ptr<ID3D11ShaderResourceView> latestSrv;
+    UINT latestW = 0, latestH = 0;
+    std::atomic<uint64_t> captured{0}, presented{0};
+    std::atomic<uint32_t> captureFps{0}, outputFps{0};
+    std::atomic<bool> lost{false}, stopping{false};
+    uint32_t outputHz = 0;
+    bool running = false;
+    std::thread renderThread;
+    HWND hwnd = nullptr;
+    wgc::GraphicsCaptureItem item{nullptr};
+    wgc::Direct3D11CaptureFramePool pool{nullptr};
+    wgc::GraphicsCaptureSession session{nullptr};
+    wdx::Direct3D11::IDirect3DDevice winrtDevice{nullptr};
+    winrt::Windows::Graphics::SizeInt32 poolSize{};
+
+    void StoreFrame(ID3D11Texture2D* frame);
+    void StartCapture(HMONITOR monitor);
+    void RenderLoop(UINT width, UINT height, com_ptr<IDXGIAdapter1> adapter);
+};
+
+void Mirror::Impl::StoreFrame(ID3D11Texture2D* frame) {
+    D3D11_TEXTURE2D_DESC desc{};
+    frame->GetDesc(&desc);
+    std::lock_guard lock(ctxMutex);
+    if (stopping || !device) return;
+    if (!latest || desc.Width != latestW || desc.Height != latestH) {
+        D3D11_TEXTURE2D_DESC copy{};
+        copy.Width = desc.Width;
+        copy.Height = desc.Height;
+        copy.MipLevels = 1;
+        copy.ArraySize = 1;
+        copy.Format = desc.Format;
+        copy.SampleDesc.Count = 1;
+        copy.Usage = D3D11_USAGE_DEFAULT;
+        copy.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        latest = nullptr;
+        latestSrv = nullptr;
+        winrt::check_hresult(device->CreateTexture2D(&copy, nullptr, latest.put()));
+        winrt::check_hresult(device->CreateShaderResourceView(latest.get(), nullptr, latestSrv.put()));
+        latestW = desc.Width;
+        latestH = desc.Height;
+        AppLog("capture size %ux%u", desc.Width, desc.Height);
+    }
+    ctx->CopyResource(latest.get(), frame);
+    ++captured;
+}
+
+void Mirror::Impl::StartCapture(HMONITOR monitor) {
+    auto interop = winrt::get_activation_factory<wgc::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
+    winrt::check_hresult(interop->CreateForMonitor(monitor, winrt::guid_of<wgc::GraphicsCaptureItem>(), winrt::put_abi(item)));
+    com_ptr<::IInspectable> inspectable;
+    winrt::check_hresult(CreateDirect3D11DeviceFromDXGIDevice(device.as<IDXGIDevice>().get(), inspectable.put()));
+    winrtDevice = inspectable.as<wdx::Direct3D11::IDirect3DDevice>();
+
+    constexpr auto format = wdx::DirectXPixelFormat::B8G8R8A8UIntNormalized;  // Windows의 HDR→SDR 변환을 쓴다
+    poolSize = item.Size();
+    pool = wgc::Direct3D11CaptureFramePool::CreateFreeThreaded(winrtDevice, format, 2, poolSize);
+    pool.FrameArrived([this, format](const wgc::Direct3D11CaptureFramePool& sender, const auto&) {
+        try {
+            auto frame = sender.TryGetNextFrame();
+            if (!frame || stopping) return;
+            auto size = frame.ContentSize();
+            if (size.Width != poolSize.Width || size.Height != poolSize.Height) {
+                poolSize = size;
+                sender.Recreate(winrtDevice, format, 2, size);
+                return;
+            }
+            namespace interop = ::Windows::Graphics::DirectX::Direct3D11;
+            com_ptr<ID3D11Texture2D> texture;
+            winrt::check_hresult(frame.Surface().as<interop::IDirect3DDxgiInterfaceAccess>()->GetInterface(IID_PPV_ARGS(texture.put())));
+            StoreFrame(texture.get());
+        } catch (const winrt::hresult_error& error) {
+            AppLog("capture frame failed hr=0x%08X", static_cast<unsigned>(error.code().value));
+            lost = true;
+        }
+    });
+    item.Closed([this](const auto&, const auto&) {
+        AppLog("capture item closed");
+        lost = true;
+    });
+
+    session = pool.CreateCaptureSession(item);
+    session.IsCursorCaptureEnabled(true);
+    try {
+        wgc::GraphicsCaptureAccess::RequestAccessAsync(wgc::GraphicsCaptureAccessKind::Borderless).get();
+        session.IsBorderRequired(false);
+    } catch (const winrt::hresult_error& error) {
+        AppLog("border removal failed hr=0x%08X", static_cast<unsigned>(error.code().value));
+    }
+    try {
+        // 기본값은 초당 약 60번으로 제한된다. 출력 주기보다 0.5ms 짧게 잡아 vsync 한 번을 놓치지 않게 한다
+        session.MinUpdateInterval(winrt::Windows::Foundation::TimeSpan{10'000'000LL / outputHz - 5'000});
+    } catch (const winrt::hresult_error& error) {
+        AppLog("min update interval failed hr=0x%08X", static_cast<unsigned>(error.code().value));
+    }
+    session.StartCapture();
+}
+
+void Mirror::Impl::RenderLoop(UINT width, UINT height, com_ptr<IDXGIAdapter1> adapter) {
+    com_ptr<IDXGIFactory2> factory;
+    winrt::check_hresult(adapter->GetParent(IID_PPV_ARGS(factory.put())));
+    DXGI_SWAP_CHAIN_DESC1 desc{};
+    desc.Width = width;
+    desc.Height = height;
+    desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    desc.BufferCount = 2;
+    desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    desc.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+    com_ptr<IDXGISwapChain1> swapChain1;
+    winrt::check_hresult(factory->CreateSwapChainForHwnd(device.get(), hwnd, &desc, nullptr, nullptr, swapChain1.put()));
+    factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
+    auto swapChain = swapChain1.as<IDXGISwapChain2>();
+    swapChain->SetMaximumFrameLatency(1);
+    HANDLE waitable = swapChain->GetFrameLatencyWaitableObject();
+
+    com_ptr<ID3D11Texture2D> backBuffer;
+    winrt::check_hresult(swapChain->GetBuffer(0, IID_PPV_ARGS(backBuffer.put())));
+    com_ptr<ID3D11RenderTargetView> rtv;
+    winrt::check_hresult(device->CreateRenderTargetView(backBuffer.get(), nullptr, rtv.put()));
+
+    auto compile = [](const char* entry, const char* target) {
+        com_ptr<ID3DBlob> code, errors;
+        winrt::check_hresult(D3DCompile(kShader, sizeof(kShader) - 1, nullptr, nullptr, nullptr, entry, target, 0, 0, code.put(), errors.put()));
+        return code;
+    };
+    auto vsCode = compile("VsMain", "vs_5_0");
+    auto psCode = compile("PsMain", "ps_5_0");
+    com_ptr<ID3D11VertexShader> vs;
+    com_ptr<ID3D11PixelShader> ps;
+    winrt::check_hresult(device->CreateVertexShader(vsCode->GetBufferPointer(), vsCode->GetBufferSize(), nullptr, vs.put()));
+    winrt::check_hresult(device->CreatePixelShader(psCode->GetBufferPointer(), psCode->GetBufferSize(), nullptr, ps.put()));
+    D3D11_SAMPLER_DESC samplerDesc{};
+    samplerDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+    samplerDesc.AddressU = samplerDesc.AddressV = samplerDesc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+    samplerDesc.MaxLOD = D3D11_FLOAT32_MAX;
+    com_ptr<ID3D11SamplerState> sampler;
+    winrt::check_hresult(device->CreateSamplerState(&samplerDesc, sampler.put()));
+
+    const float clear[4] = {0, 0, 0, 1};
+    uint64_t lastCaptured = 0, lastPresented = 0, minuteCaptured = 0, minutePresented = 0, missed = 0;
+    DXGI_FRAME_STATISTICS previous{};
+    bool hasPrevious = false;
+    ULONGLONG nextSecond = GetTickCount64() + 1000, nextMinute = GetTickCount64() + 60'000;
+
+    while (!stopping) {
+        WaitForSingleObjectEx(waitable, 100, TRUE);  // 짧게 기다려 Stop 요청을 늦지 않게 본다
+        HRESULT hr;
+        {
+            std::lock_guard lock(ctxMutex);
+            if (latest && latestW == width && latestH == height) {
+                ctx->CopyResource(backBuffer.get(), latest.get());  // 같은 크기면 스케일링 없이 복사
+            } else {
+                ID3D11RenderTargetView* targets[] = {rtv.get()};
+                ctx->OMSetRenderTargets(1, targets, nullptr);
+                ctx->ClearRenderTargetView(rtv.get(), clear);
+                if (latest) {
+                    RectF box = ComputeLetterbox(latestW, latestH, width, height);
+                    D3D11_VIEWPORT viewport{box.x, box.y, box.w, box.h, 0, 1};
+                    ctx->RSSetViewports(1, &viewport);
+                    ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                    ctx->VSSetShader(vs.get(), nullptr, 0);
+                    ctx->PSSetShader(ps.get(), nullptr, 0);
+                    ID3D11ShaderResourceView* views[] = {latestSrv.get()};
+                    ID3D11SamplerState* samplers[] = {sampler.get()};
+                    ctx->PSSetShaderResources(0, 1, views);
+                    ctx->PSSetSamplers(0, 1, samplers);
+                    ctx->Draw(3, 0);
+                    ID3D11ShaderResourceView* none[] = {nullptr};
+                    ctx->PSSetShaderResources(0, 1, none);
+                }
+            }
+            hr = swapChain->Present(1, 0);
+        }
+        if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
+            AppLog("present failed hr=0x%08X", static_cast<unsigned>(hr));
+            lost = true;
+            break;
+        }
+        ++presented;
+
+        const ULONGLONG now = GetTickCount64();
+        if (now < nextSecond) continue;
+        nextSecond = now + 1000;
+        const uint64_t c = captured.load(), p = presented.load();
+        captureFps = static_cast<uint32_t>(c - lastCaptured);
+        outputFps = static_cast<uint32_t>(p - lastPresented);
+        lastCaptured = c;
+        lastPresented = p;
+        DXGI_FRAME_STATISTICS stats{};
+        if (SUCCEEDED(swapChain->GetFrameStatistics(&stats))) {
+            // 이전 값이 있을 때만 센다. 시험 버전은 첫 값을 0과 비교해 터무니없는 수가 나왔다
+            if (hasPrevious) {
+                const int64_t refreshes = static_cast<int64_t>(stats.PresentRefreshCount) - previous.PresentRefreshCount;
+                const int64_t presents = static_cast<int64_t>(stats.PresentCount) - previous.PresentCount;
+                if (refreshes > presents && refreshes < 1000) missed += refreshes - presents;
+            }
+            previous = stats;
+            hasPrevious = true;
+        } else {
+            hasPrevious = false;
+        }
+        if (now >= nextMinute) {
+            nextMinute = now + 60'000;
+            AppLog("captured/s=%.1f presented/s=%.1f missed=%llu", (c - minuteCaptured) / 60.0, (p - minutePresented) / 60.0, missed);
+            minuteCaptured = c;
+            minutePresented = p;
+        }
+    }
+    CloseHandle(waitable);
+}
+
+Mirror::Mirror() : impl_(std::make_unique<Impl>()) {}
+
+Mirror::~Mirror() { Stop(); }
+
+bool Mirror::Start(const DisplayInfo& source, const DisplayInfo& output) {
+    Stop();
+    auto& m = *impl_;
+    com_ptr<IDXGIAdapter1> sourceAdapter, outputAdapter;
+    com_ptr<IDXGIOutput> sourceOutput, outputOutput;
+    if (!FindOutput(source.gdiName, sourceAdapter, sourceOutput) || !FindOutput(output.gdiName, outputAdapter, outputOutput)) {
+        AppLog("display not found source=%ls output=%ls", source.gdiName.c_str(), output.gdiName.c_str());
+        return false;
+    }
+    DXGI_ADAPTER_DESC1 a{}, b{};
+    sourceAdapter->GetDesc1(&a);
+    outputAdapter->GetDesc1(&b);
+    if (memcmp(&a.AdapterLuid, &b.AdapterLuid, sizeof(LUID)) != 0) {
+        AppLog("source and output are on different GPUs");
+        return false;
+    }
+    DXGI_OUTPUT_DESC sourceDesc{};
+    sourceOutput->GetDesc(&sourceDesc);
+
+    m.lost = false;
+    m.stopping = false;
+    m.captured = 0;
+    m.presented = 0;
+    auto mode = CurrentMode(output.gdiName);
+    m.outputHz = mode && mode->dmFrequency > 1 ? mode->dmFrequency : 60;
+    try {
+        D3D_FEATURE_LEVEL level{};
+        winrt::check_hresult(D3D11CreateDevice(sourceAdapter.get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
+                                               D3D11_SDK_VERSION, m.device.put(), &level, m.ctx.put()));
+
+        static const bool registered = [] {
+            WNDCLASSW windowClass{};
+            windowClass.lpfnWndProc = OutputWndProc;
+            windowClass.hInstance = GetModuleHandleW(nullptr);
+            windowClass.lpszClassName = L"hdr-mirror-output";
+            windowClass.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
+            windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+            return RegisterClassW(&windowClass) != 0;
+        }();
+        (void)registered;
+        const RECT& r = output.rect;
+        const UINT width = r.right - r.left, height = r.bottom - r.top;
+        m.hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"hdr-mirror-output", L"hdr-mirror", WS_POPUP, r.left, r.top,
+                                 width, height, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        if (!m.hwnd) winrt::throw_last_error();
+        ShowWindow(m.hwnd, SW_SHOWNOACTIVATE);
+
+        m.StartCapture(sourceDesc.Monitor);
+        m.renderThread = std::thread([&m, width, height, outputAdapter] {
+            try {
+                m.RenderLoop(width, height, outputAdapter);
+            } catch (const winrt::hresult_error& error) {
+                AppLog("output failed hr=0x%08X", static_cast<unsigned>(error.code().value));
+                m.lost = true;
+            }
+        });
+    } catch (const winrt::hresult_error& error) {
+        AppLog("start failed hr=0x%08X", static_cast<unsigned>(error.code().value));
+        m.running = true;  // Stop이 만든 것을 모두 정리하게 한다
+        Stop();
+        return false;
+    }
+    m.running = true;
+    AppLog("started %ls -> %ls @ %uHz", source.friendlyName.c_str(), output.friendlyName.c_str(), m.outputHz);
+    return true;
+}
+
+void Mirror::Stop() {
+    auto& m = *impl_;
+    if (!m.running) return;
+    m.stopping = true;
+    try {
+        if (m.session) m.session.Close();
+        if (m.pool) m.pool.Close();
+    } catch (const winrt::hresult_error&) {
+    }
+    m.session = nullptr;
+    m.pool = nullptr;
+    m.item = nullptr;
+    if (m.renderThread.joinable()) m.renderThread.join();
+    {
+        std::lock_guard lock(m.ctxMutex);
+        m.latest = nullptr;
+        m.latestSrv = nullptr;
+        m.latestW = m.latestH = 0;
+        m.winrtDevice = nullptr;
+        m.ctx = nullptr;
+        m.device = nullptr;
+    }
+    if (m.hwnd) DestroyWindow(m.hwnd);
+    m.hwnd = nullptr;
+    m.captureFps = 0;
+    m.outputFps = 0;
+    m.running = false;
+}
+
+bool Mirror::IsRunning() const { return impl_->running && !impl_->lost; }
+bool Mirror::IsLost() const { return impl_->running && impl_->lost; }
+uint32_t Mirror::CaptureFps() const { return impl_->captureFps; }
+uint32_t Mirror::OutputFps() const { return impl_->outputFps; }
+uint32_t Mirror::OutputHz() const { return impl_->outputHz; }
