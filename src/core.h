@@ -32,3 +32,5 @@ bool NeedsReapply(const DisplayMode& saved, const DisplayMode& current);
 
 enum class IconColor { Green, Orange, Red };
 IconColor StatusColor(uint32_t fps, uint32_t targetHz, bool connected);
+std::wstring StatusText(uint32_t captureFps, uint32_t outputFps, bool connected);
+std::wstring AutostartCommand(const std::wstring& exePath);

@@ -109,6 +109,15 @@ bool NeedsReapply(const DisplayMode& saved, const DisplayMode& current) {
     return !(saved == current);
 }
 
+std::wstring StatusText(uint32_t captureFps, uint32_t outputFps, bool connected) {
+    if (!connected) return L"연결 끊김 · 디스플레이를 기다리는 중";
+    return L"캡처 " + std::to_wstring(captureFps) + L" / 출력 " + std::to_wstring(outputFps) + L" · 연결됨";
+}
+
+std::wstring AutostartCommand(const std::wstring& exePath) {
+    return L"\"" + exePath + L"\"";
+}
+
 IconColor StatusColor(uint32_t fps, uint32_t targetHz, bool connected) {
     if (!connected) return IconColor::Red;
     return fps * 100 >= targetHz * 95 ? IconColor::Green : IconColor::Orange;

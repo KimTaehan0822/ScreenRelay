@@ -73,7 +73,19 @@ static void TestStatusColor() {
     assert(StatusColor(0, 120, false) == IconColor::Red);
 }
 
+static void TestAutostartCommand() {
+    // 경로에 공백이 있어도 실행되도록 따옴표로 감싼다
+    assert(AutostartCommand(L"C:\\Program Files\\hdr mirror.exe") == L"\"C:\\Program Files\\hdr mirror.exe\"");
+}
+
+static void TestStatusText() {
+    assert(StatusText(109, 120, true) == L"캡처 109 / 출력 120 · 연결됨");
+    assert(StatusText(0, 0, false) == L"연결 끊김 · 디스플레이를 기다리는 중");
+}
+
 int main() {
+    TestAutostartCommand();
+    TestStatusText();
     TestModes();
     TestLetterbox();
     TestConfig();

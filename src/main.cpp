@@ -1,13 +1,51 @@
+// hdr-mirror 본체: 트레이 FPS 아이콘, 설정 창, 자동 복구, 자동 실행.
 #include <windows.h>
+#include <shellapi.h>
+#include <shlobj.h>
+#include <wtsapi32.h>
 
 #include <fcntl.h>
 #include <io.h>
 
 #include <cstdio>
+#include <string>
 
 #include "displays.h"
+#include "mirror.h"
 
-static void PrintDisplays() {
+namespace {
+
+constexpr UINT WM_TRAY = WM_APP + 1;
+constexpr UINT WM_OPEN_SETTINGS = WM_APP + 2;
+constexpr UINT TIMER_TICK = 1;     // 1초: 아이콘 갱신과 복구 확인
+constexpr UINT TIMER_CONFIRM = 2;  // 1초: 주사율 변경 확인 카운트다운
+constexpr UINT TRAY_CAPTURE = 1, TRAY_OUTPUT = 2;
+constexpr UINT MENU_SETTINGS = 100, MENU_AUTOSTART = 101, MENU_EXIT = 102;
+constexpr int ID_SOURCE = 200, ID_OUTPUT = 201, ID_HZ60 = 202, ID_HZ120 = 203, ID_AUTOSTART = 204, ID_WARNING = 205, ID_STATUS = 206,
+              ID_APPLY = 207, ID_CLOSE = 208, ID_LABEL_SOURCE = 209, ID_LABEL_OUTPUT = 210, ID_LABEL_HZ = 211;
+constexpr int CONFIRM_SECONDS = 15;
+const wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+const wchar_t kRunValue[] = L"hdr-mirror";
+
+std::filesystem::path g_dataDir;
+std::optional<Config> g_config;
+Mirror g_mirror;
+HWND g_main = nullptr, g_settings = nullptr;
+UINT g_taskbarCreated = 0;
+bool g_restartNeeded = false;
+ULONGLONG g_retryAfter = 0;
+std::wstring g_applyFailedKey;  // 같은 모드 적용 실패를 반복하지 않으려고 기억한다
+HICON g_icons[2] = {};
+
+// 설정 창 상태
+std::vector<DisplayInfo> g_displays;
+int g_confirmLeft = 0;
+std::optional<DisplayMode> g_previousMode;
+std::wstring g_confirmGdi;
+Config g_pendingConfig;
+HFONT g_font = nullptr;
+
+void PrintDisplays() {
     // 창 프로그램이라 콘솔이 없다. 출력이 파일·파이프로 넘어왔으면 그대로 쓰고, 아니면 부모 콘솔에 붙는다
     if (GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) == FILE_TYPE_UNKNOWN) {
         if (!AttachConsole(ATTACH_PARENT_PROCESS)) return;
@@ -18,8 +56,8 @@ static void PrintDisplays() {
     _setmode(_fileno(stdout), _O_U8TEXT);
     for (const auto& d : EnumerateDisplays()) {
         auto mode = CurrentMode(d.gdiName);
-        wprintf(L"%s  %s  HDR=%d  %s\n  path=%s\n", d.gdiName.c_str(), d.friendlyName.c_str(), d.hdrOn,
-                mode ? FormatMode(*mode).c_str() : L"?", d.devicePath.c_str());
+        wprintf(L"%s  %s  HDR=%d  %s\n  path=%s\n", d.gdiName.c_str(), d.friendlyName.c_str(), d.hdrOn, mode ? FormatMode(*mode).c_str() : L"?",
+                d.devicePath.c_str());
         for (uint32_t hz : {60u, 120u}) {
             auto pick = mode ? PickRefreshMode(EnumerateModes(d.gdiName), mode->width, mode->height, hz) : std::nullopt;
             wprintf(L"  %uHz 선택 시: %s\n", hz, pick ? FormatMode(*pick).c_str() : L"없음");
@@ -28,10 +66,523 @@ static void PrintDisplays() {
     fflush(stdout);
 }
 
-int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
+std::wstring ExePath() {
+    wchar_t path[MAX_PATH];
+    GetModuleFileNameW(nullptr, path, MAX_PATH);
+    return path;
+}
+
+bool IsAutostartEnabled() {
+    wchar_t value[MAX_PATH * 2];
+    DWORD size = sizeof(value);
+    return RegGetValueW(HKEY_CURRENT_USER, kRunKey, kRunValue, RRF_RT_REG_SZ, nullptr, value, &size) == ERROR_SUCCESS &&
+           AutostartCommand(ExePath()) == value;
+}
+
+bool SetAutostart(bool enable) {
+    HKEY key;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, kRunKey, 0, KEY_SET_VALUE, &key) != ERROR_SUCCESS) return false;
+    LSTATUS result;
+    if (enable) {
+        auto command = AutostartCommand(ExePath());
+        result = RegSetValueExW(key, kRunValue, 0, REG_SZ, reinterpret_cast<const BYTE*>(command.c_str()),
+                                static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t)));
+    } else {
+        result = RegDeleteValueW(key, kRunValue);
+        if (result == ERROR_FILE_NOT_FOUND) result = ERROR_SUCCESS;
+    }
+    RegCloseKey(key);
+    return result == ERROR_SUCCESS;
+}
+
+// ---------- 트레이 FPS 아이콘 ----------
+
+COLORREF ColorOf(IconColor color) {
+    switch (color) {
+        case IconColor::Green: return RGB(16, 124, 16);
+        case IconColor::Orange: return RGB(202, 80, 16);
+        default: return RGB(196, 43, 28);
+    }
+}
+
+// 숫자를 그려 넣은 작은 아이콘을 만든다. 캡처는 색 배경에 흰 숫자, 출력은 어두운 배경에 색 숫자로 구분한다
+HICON MakeNumberIcon(const std::wstring& text, COLORREF color, bool filled) {
+    const int size = GetSystemMetrics(SM_CXSMICON);
+    BITMAPINFO bi{};
+    bi.bmiHeader = {sizeof(BITMAPINFOHEADER), size, -size, 1, 32, BI_RGB};
+    void* bits = nullptr;
+    HDC screen = GetDC(nullptr);
+    HDC dc = CreateCompatibleDC(screen);
+    HBITMAP color32 = CreateDIBSection(screen, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    ReleaseDC(nullptr, screen);
+    HGDIOBJ oldBitmap = SelectObject(dc, color32);
+    RECT r{0, 0, size, size};
+    HBRUSH background = CreateSolidBrush(filled ? color : RGB(32, 32, 32));
+    FillRect(dc, &r, background);
+    DeleteObject(background);
+    LOGFONTW lf{};
+    lf.lfHeight = -size * 3 / 4;
+    lf.lfWidth = text.size() >= 3 ? size / 4 : 0;  // 세 자리는 좁혀야 아이콘에 들어간다
+    lf.lfWeight = FW_BOLD;
+    lf.lfQuality = CLEARTYPE_NATURAL_QUALITY;
+    wcscpy_s(lf.lfFaceName, L"Segoe UI");
+    HFONT font = CreateFontIndirectW(&lf);
+    HGDIOBJ oldFont = SelectObject(dc, font);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, filled ? RGB(255, 255, 255) : color);
+    DrawTextW(dc, text.c_str(), -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP);
+    SelectObject(dc, oldFont);
+    DeleteObject(font);
+    GdiFlush();
+    auto* pixels = static_cast<DWORD*>(bits);
+    for (int i = 0; i < size * size; ++i) pixels[i] |= 0xFF000000;  // GDI가 지운 알파 값을 불투명으로 채운다
+    SelectObject(dc, oldBitmap);
+    DeleteDC(dc);
+    HBITMAP mask = CreateBitmap(size, size, 1, 1, nullptr);
+    ICONINFO info{TRUE, 0, 0, mask, color32};
+    HICON icon = CreateIconIndirect(&info);
+    DeleteObject(mask);
+    DeleteObject(color32);
+    return icon;
+}
+
+void UpdateTray(DWORD message) {
+    const bool connected = g_mirror.IsRunning();
+    const uint32_t hz = g_mirror.OutputHz();
+    const uint32_t fps[2] = {g_mirror.CaptureFps(), g_mirror.OutputFps()};
+    const auto tip = L"hdr-mirror · " + StatusText(fps[0], fps[1], connected);
+    for (int i = 0; i < 2; ++i) {
+        const auto color = ColorOf(StatusColor(fps[i], hz, connected));
+        HICON icon = MakeNumberIcon(connected ? std::to_wstring(fps[i]) : L"--", color, i == 0);
+        NOTIFYICONDATAW nid{sizeof(nid)};
+        nid.hWnd = g_main;
+        nid.uID = i == 0 ? TRAY_CAPTURE : TRAY_OUTPUT;
+        nid.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE | NIF_SHOWTIP;
+        nid.uCallbackMessage = WM_TRAY;
+        nid.hIcon = icon;
+        swprintf_s(nid.szTip, L"%s %s", i == 0 ? L"캡처 FPS ·" : L"출력 FPS ·", tip.c_str());
+        Shell_NotifyIconW(message, &nid);
+        if (message == NIM_ADD) {
+            nid.uVersion = NOTIFYICON_VERSION_4;
+            Shell_NotifyIconW(NIM_SETVERSION, &nid);
+        }
+        if (g_icons[i]) DestroyIcon(g_icons[i]);
+        g_icons[i] = icon;
+    }
+}
+
+void RemoveTray() {
+    for (UINT id : {TRAY_CAPTURE, TRAY_OUTPUT}) {
+        NOTIFYICONDATAW nid{sizeof(nid)};
+        nid.hWnd = g_main;
+        nid.uID = id;
+        Shell_NotifyIconW(NIM_DELETE, &nid);
+    }
+}
+
+// ---------- 자동 복구 ----------
+
+void RecoverTick() {
+    if (!g_config || g_confirmLeft > 0) return;  // 설정 전이거나 주사율 변경 확인 중에는 손대지 않는다
+    auto source = FindDisplay(g_config->sourcePath);
+    auto output = FindDisplay(g_config->outputPath);
+    if (!source || !output) {
+        if (g_mirror.IsRunning() || g_mirror.IsLost()) {
+            AppLog("display missing, waiting");
+            g_mirror.Stop();
+        }
+        return;
+    }
+    auto current = CurrentMode(output->gdiName);
+    auto wanted = current ? PickRefreshMode(EnumerateModes(output->gdiName), current->width, current->height, g_config->refreshHz) : std::nullopt;
+    const auto key = output->devicePath + L"@" + std::to_wstring(g_config->refreshHz) + L"@" + std::to_wstring(current ? current->width : 0);
+    if (current && wanted && NeedsReapply(*wanted, *current) && key != g_applyFailedKey) {
+        if (ApplyMode(output->gdiName, *wanted)) {
+            AppLog("reapplied %ls", FormatMode(*wanted).c_str());
+            g_restartNeeded = true;
+        } else {
+            AppLog("could not apply %ls, keeping current mode", FormatMode(*wanted).c_str());
+            g_applyFailedKey = key;
+        }
+    }
+    if (g_restartNeeded || !g_mirror.IsRunning()) {
+        if (GetTickCount64() < g_retryAfter) return;
+        g_restartNeeded = false;
+        // 다시 읽는다: 모드를 바꿨으면 디스플레이 위치·크기가 달라졌을 수 있다
+        source = FindDisplay(g_config->sourcePath);
+        output = FindDisplay(g_config->outputPath);
+        if (!source || !output || !g_mirror.Start(*source, *output)) g_retryAfter = GetTickCount64() + 5000;
+    }
+}
+
+// ---------- 설정 창 ----------
+
+int Scale(HWND hwnd, int value) { return MulDiv(value, GetDpiForWindow(hwnd), 96); }
+
+HWND Control(HWND parent, const wchar_t* cls, const wchar_t* text, DWORD style, int id) {
+    HWND hwnd = CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | style, 0, 0, 0, 0, parent, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
+                                GetModuleHandleW(nullptr), nullptr);
+    SendMessageW(hwnd, WM_SETFONT, reinterpret_cast<WPARAM>(g_font), TRUE);
+    return hwnd;
+}
+
+std::wstring DisplayLabel(const DisplayInfo& d) {
+    auto mode = CurrentMode(d.gdiName);
+    return d.friendlyName + L" (" + (mode ? FormatMode(*mode) : std::wstring(L"?")) + (d.hdrOn ? L", HDR 켜짐)" : L")");
+}
+
+int SelectedIndex(int id) { return static_cast<int>(SendDlgItemMessageW(g_settings, id, CB_GETCURSEL, 0, 0)); }
+
+std::optional<DisplayMode> ModeFor(const DisplayInfo& output, uint32_t hz) {
+    auto current = CurrentMode(output.gdiName);
+    if (!current) return std::nullopt;
+    return PickRefreshMode(EnumerateModes(output.gdiName), current->width, current->height, hz);
+}
+
+void SetStatus(const std::wstring& text) { SetDlgItemTextW(g_settings, ID_STATUS, text.c_str()); }
+
+// 출력 디스플레이를 바꾸면 고를 수 있는 주사율과 HDR 경고가 달라진다
+void RefreshOutputOptions() {
+    const int index = SelectedIndex(ID_OUTPUT);
+    if (index < 0 || index >= static_cast<int>(g_displays.size())) return;
+    const auto& output = g_displays[index];
+    for (auto [id, hz] : {std::pair{ID_HZ60, 60u}, std::pair{ID_HZ120, 120u}}) {
+        const bool available = ModeFor(output, hz).has_value();
+        EnableWindow(GetDlgItem(g_settings, id), available);
+        if (!available) CheckDlgButton(g_settings, id, BST_UNCHECKED);
+    }
+    if (!IsDlgButtonChecked(g_settings, ID_HZ60) && !IsDlgButtonChecked(g_settings, ID_HZ120)) {
+        if (IsWindowEnabled(GetDlgItem(g_settings, ID_HZ120))) CheckDlgButton(g_settings, ID_HZ120, BST_CHECKED);
+        else if (IsWindowEnabled(GetDlgItem(g_settings, ID_HZ60))) CheckDlgButton(g_settings, ID_HZ60, BST_CHECKED);
+    }
+    SetDlgItemTextW(g_settings, ID_WARNING,
+                    output.hdrOn ? L"이 디스플레이는 Windows HDR이 켜져 있습니다. 캡처보드 쪽은 HDR을 끄고 쓰는 것을 권장합니다." : L"");
+}
+
+void FillSettings() {
+    g_displays = EnumerateDisplays();
+    HWND source = GetDlgItem(g_settings, ID_SOURCE), output = GetDlgItem(g_settings, ID_OUTPUT);
+    SendMessageW(source, CB_RESETCONTENT, 0, 0);
+    SendMessageW(output, CB_RESETCONTENT, 0, 0);
+    int sourceIndex = -1, outputIndex = -1;
+    for (int i = 0; i < static_cast<int>(g_displays.size()); ++i) {
+        const auto label = DisplayLabel(g_displays[i]);
+        SendMessageW(source, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+        SendMessageW(output, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+        if (g_config && g_displays[i].devicePath == g_config->sourcePath) sourceIndex = i;
+        if (g_config && g_displays[i].devicePath == g_config->outputPath) outputIndex = i;
+    }
+    // 처음 실행이면 HDR이 켜진 디스플레이를 게임 모니터로, 나머지 하나를 출력으로 추천한다
+    for (int i = 0; sourceIndex < 0 && i < static_cast<int>(g_displays.size()); ++i)
+        if (g_displays[i].hdrOn) sourceIndex = i;
+    if (sourceIndex < 0 && !g_displays.empty()) sourceIndex = 0;
+    for (int i = 0; outputIndex < 0 && i < static_cast<int>(g_displays.size()); ++i)
+        if (i != sourceIndex) outputIndex = i;
+    SendMessageW(source, CB_SETCURSEL, sourceIndex, 0);
+    SendMessageW(output, CB_SETCURSEL, outputIndex, 0);
+    CheckDlgButton(g_settings, ID_HZ60, g_config && g_config->refreshHz == 60 ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(g_settings, ID_HZ120, g_config && g_config->refreshHz == 120 ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(g_settings, ID_AUTOSTART, !g_config || IsAutostartEnabled() ? BST_CHECKED : BST_UNCHECKED);
+    RefreshOutputOptions();
+    SetStatus(g_config ? StatusText(g_mirror.CaptureFps(), g_mirror.OutputFps(), g_mirror.IsRunning())
+                       : L"게임 모니터와 캡처보드 쪽 디스플레이를 고르고 적용을 누르세요.");
+}
+
+void FinishConfirm(bool keep) {
+    KillTimer(g_settings, TIMER_CONFIRM);
+    g_confirmLeft = 0;
+    SetDlgItemTextW(g_settings, ID_APPLY, L"적용");
+    SetDlgItemTextW(g_settings, ID_CLOSE, L"닫기");
+    if (keep) {
+        if (!SaveConfig(g_dataDir / L"config.ini", g_pendingConfig)) {
+            SetStatus(L"설정을 저장하지 못했습니다. %APPDATA%\\hdr-mirror 폴더에 쓸 수 있는지 확인하세요.");
+            return;
+        }
+        g_config = g_pendingConfig;
+        SetAutostart(IsDlgButtonChecked(g_settings, ID_AUTOSTART) == BST_CHECKED);
+        g_restartNeeded = true;
+        g_retryAfter = 0;
+        g_applyFailedKey.clear();
+        SetStatus(L"저장했습니다.");
+    } else {
+        if (g_previousMode) ApplyMode(g_confirmGdi, *g_previousMode);
+        g_restartNeeded = true;
+        SetStatus(L"이전 주사율로 되돌렸습니다.");
+    }
+    RecoverTick();
+}
+
+void ApplySettings() {
+    const int s = SelectedIndex(ID_SOURCE), o = SelectedIndex(ID_OUTPUT);
+    if (s < 0 || o < 0 || !IsValidSelection(g_displays[s].devicePath, g_displays[o].devicePath)) {
+        SetStatus(L"게임 모니터와 캡처보드 쪽은 서로 다른 디스플레이를 골라야 합니다.");
+        return;
+    }
+    const uint32_t hz = IsDlgButtonChecked(g_settings, ID_HZ120) ? 120 : IsDlgButtonChecked(g_settings, ID_HZ60) ? 60 : 0;
+    const auto& output = g_displays[o];
+    auto mode = hz ? ModeFor(output, hz) : std::nullopt;
+    if (!mode) {
+        SetStatus(L"이 디스플레이의 현재 해상도에서는 고른 주사율을 쓸 수 없습니다.");
+        return;
+    }
+    g_pendingConfig = {g_displays[s].devicePath, output.devicePath, hz};
+    g_previousMode = CurrentMode(output.gdiName);
+    g_confirmGdi = output.gdiName;
+    if (!g_previousMode || !NeedsReapply(*mode, *g_previousMode)) {
+        FinishConfirm(true);  // 주사율이 그대로면 확인할 필요가 없다
+        return;
+    }
+    g_confirmLeft = CONFIRM_SECONDS;  // 이 동안 RecoverTick이 멈춘다
+    g_mirror.Stop();
+    if (!ApplyMode(output.gdiName, *mode)) {
+        g_confirmLeft = 0;
+        SetStatus(L"주사율을 바꾸지 못했습니다. Windows 디스플레이 설정에서 이 주사율을 고를 수 있는지 확인하세요.");
+        g_restartNeeded = true;
+        return;
+    }
+    auto refreshed = FindDisplay(output.devicePath);
+    if (refreshed && FindDisplay(g_pendingConfig.sourcePath)) g_mirror.Start(*FindDisplay(g_pendingConfig.sourcePath), *refreshed);
+    SetDlgItemTextW(g_settings, ID_APPLY, L"유지");
+    SetDlgItemTextW(g_settings, ID_CLOSE, L"되돌리기");
+    SetTimer(g_settings, TIMER_CONFIRM, 1000, nullptr);
+    SendMessageW(g_settings, WM_TIMER, TIMER_CONFIRM, 0);
+}
+
+void LayoutSettings(HWND hwnd) {
+    const int margin = Scale(hwnd, 16), width = Scale(hwnd, 420), row = Scale(hwnd, 24), gap = Scale(hwnd, 6);
+    int y = margin;
+    auto place = [&](int id, int x, int w, int h) { MoveWindow(GetDlgItem(hwnd, id), x, y, w, h, FALSE); };
+    auto label = [&](int id) {
+        place(id, margin, width, row);
+        y += row;
+    };
+    label(ID_LABEL_SOURCE);
+    place(ID_SOURCE, margin, width, Scale(hwnd, 200));
+    y += row + gap * 2;
+    label(ID_LABEL_OUTPUT);
+    place(ID_OUTPUT, margin, width, Scale(hwnd, 200));
+    y += row + gap * 2;
+    label(ID_LABEL_HZ);
+    place(ID_HZ60, margin, Scale(hwnd, 90), row);
+    place(ID_HZ120, margin + Scale(hwnd, 100), Scale(hwnd, 90), row);
+    y += row + gap * 2;
+    place(ID_AUTOSTART, margin, width, row);
+    y += row + gap;
+    place(ID_WARNING, margin, width, row * 2);
+    y += row * 2;
+    place(ID_STATUS, margin, width, row * 2);
+    y += row * 2 + gap;
+    const int button = Scale(hwnd, 96);
+    place(ID_CLOSE, margin + width - button, button, Scale(hwnd, 30));
+    place(ID_APPLY, margin + width - button * 2 - gap, button, Scale(hwnd, 30));
+    y += Scale(hwnd, 30) + margin;
+    RECT r{0, 0, width + margin * 2, y};
+    AdjustWindowRectExForDpi(&r, GetWindowLongW(hwnd, GWL_STYLE), FALSE, 0, GetDpiForWindow(hwnd));
+    SetWindowPos(hwnd, nullptr, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER);
+}
+
+LRESULT CALLBACK SettingsProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
+    switch (message) {
+        case WM_COMMAND:
+            switch (LOWORD(wparam)) {
+                case ID_OUTPUT:
+                    if (HIWORD(wparam) == CBN_SELCHANGE) RefreshOutputOptions();
+                    return 0;
+                case ID_APPLY:
+                    if (g_confirmLeft > 0) FinishConfirm(true);
+                    else ApplySettings();
+                    return 0;
+                case ID_CLOSE:
+                    if (g_confirmLeft > 0) FinishConfirm(false);
+                    else DestroyWindow(hwnd);
+                    return 0;
+            }
+            break;
+        case WM_TIMER:
+            if (wparam == TIMER_CONFIRM) {
+                if (g_confirmLeft <= 0) return 0;
+                wchar_t text[160];
+                swprintf_s(text, L"캡처보드 쪽 화면이 정상이면 유지를 누르세요. %d초 뒤 이전 주사율로 되돌립니다.", g_confirmLeft);
+                SetStatus(text);
+                if (--g_confirmLeft == 0) FinishConfirm(false);
+            }
+            return 0;
+        case WM_CLOSE:
+            if (g_confirmLeft > 0) FinishConfirm(false);
+            DestroyWindow(hwnd);
+            return 0;
+        case WM_DESTROY:
+            KillTimer(hwnd, TIMER_CONFIRM);
+            g_settings = nullptr;
+            return 0;
+    }
+    return DefWindowProcW(hwnd, message, wparam, lparam);
+}
+
+void OpenSettings() {
+    if (g_settings) {
+        SetForegroundWindow(g_settings);
+        return;
+    }
+    static const bool registered = [] {
+        WNDCLASSW wc{};
+        wc.lpfnWndProc = SettingsProc;
+        wc.hInstance = GetModuleHandleW(nullptr);
+        wc.lpszClassName = L"hdr-mirror-settings";
+        wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+        return RegisterClassW(&wc) != 0;
+    }();
+    (void)registered;
+    g_settings = CreateWindowExW(0, L"hdr-mirror-settings", L"hdr-mirror 설정", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+                                 CW_USEDEFAULT, CW_USEDEFAULT, 100, 100, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    NONCLIENTMETRICSW metrics{sizeof(metrics)};
+    SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0, GetDpiForWindow(g_settings));
+    if (g_font) DeleteObject(g_font);
+    g_font = CreateFontIndirectW(&metrics.lfMessageFont);
+    Control(g_settings, L"STATIC", L"캡처할 게임 모니터", 0, ID_LABEL_SOURCE);
+    Control(g_settings, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, ID_SOURCE);
+    Control(g_settings, L"STATIC", L"내보낼 캡처보드 쪽 디스플레이", 0, ID_LABEL_OUTPUT);
+    Control(g_settings, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, ID_OUTPUT);
+    Control(g_settings, L"STATIC", L"출력 주사율", 0, ID_LABEL_HZ);
+    Control(g_settings, L"BUTTON", L"60Hz", BS_AUTORADIOBUTTON | WS_TABSTOP | WS_GROUP, ID_HZ60);
+    Control(g_settings, L"BUTTON", L"120Hz", BS_AUTORADIOBUTTON, ID_HZ120);
+    Control(g_settings, L"BUTTON", L"Windows 시작 시 자동 실행", BS_AUTOCHECKBOX | WS_TABSTOP | WS_GROUP, ID_AUTOSTART);
+    Control(g_settings, L"STATIC", L"", 0, ID_WARNING);
+    Control(g_settings, L"STATIC", L"", 0, ID_STATUS);
+    Control(g_settings, L"BUTTON", L"적용", BS_DEFPUSHBUTTON | WS_TABSTOP, ID_APPLY);
+    Control(g_settings, L"BUTTON", L"닫기", BS_PUSHBUTTON | WS_TABSTOP, ID_CLOSE);
+    LayoutSettings(g_settings);
+    FillSettings();
+    // 주 모니터 가운데에 연다
+    RECT window, work;
+    GetWindowRect(g_settings, &window);
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    SetWindowPos(g_settings, nullptr, (work.left + work.right - (window.right - window.left)) / 2,
+                 (work.top + work.bottom - (window.bottom - window.top)) / 2, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+    ShowWindow(g_settings, SW_SHOW);
+    SetForegroundWindow(g_settings);
+}
+
+// ---------- 메인 창 (보이지 않음) ----------
+
+void ShowMenu(HWND hwnd) {
+    HMENU menu = CreatePopupMenu();
+    AppendMenuW(menu, MF_STRING, MENU_SETTINGS, L"설정 열기");
+    AppendMenuW(menu, MF_STRING | (IsAutostartEnabled() ? MF_CHECKED : 0), MENU_AUTOSTART, L"Windows 시작 시 자동 실행");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, MENU_EXIT, L"종료");
+    POINT pt;
+    GetCursorPos(&pt);
+    SetForegroundWindow(hwnd);  // 이게 없으면 메뉴 바깥을 눌러도 메뉴가 닫히지 않는다
+    TrackPopupMenu(menu, TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, nullptr);
+    DestroyMenu(menu);
+}
+
+LRESULT CALLBACK MainProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
+    if (message == g_taskbarCreated && g_taskbarCreated) {  // 탐색기가 다시 시작되면 아이콘을 다시 올린다
+        UpdateTray(NIM_ADD);
+        return 0;
+    }
+    switch (message) {
+        case WM_TIMER:
+            if (wparam == TIMER_TICK) {
+                RecoverTick();
+                UpdateTray(NIM_MODIFY);
+                if (g_settings && g_confirmLeft == 0 && g_config)
+                    SetStatus(StatusText(g_mirror.CaptureFps(), g_mirror.OutputFps(), g_mirror.IsRunning()));
+            }
+            return 0;
+        case WM_TRAY:
+            switch (LOWORD(lparam)) {
+                case WM_LBUTTONUP:
+                case NIN_SELECT:
+                case NIN_KEYSELECT: OpenSettings(); break;
+                case WM_CONTEXTMENU: ShowMenu(hwnd); break;
+            }
+            return 0;
+        case WM_COMMAND:
+            switch (LOWORD(wparam)) {
+                case MENU_SETTINGS: OpenSettings(); break;
+                case MENU_AUTOSTART: SetAutostart(!IsAutostartEnabled()); break;
+                case MENU_EXIT: DestroyWindow(hwnd); break;
+            }
+            return 0;
+        case WM_OPEN_SETTINGS:
+            OpenSettings();
+            return 0;
+        case WM_DISPLAYCHANGE:
+            g_restartNeeded = true;  // 해상도·주사율·배치가 바뀌면 출력 창을 다시 만든다
+            return 0;
+        case WM_POWERBROADCAST:
+            if (wparam == PBT_APMRESUMEAUTOMATIC) g_restartNeeded = true;
+            return TRUE;
+        case WM_WTSSESSION_CHANGE:
+            if (wparam == WTS_SESSION_UNLOCK) g_restartNeeded = true;
+            return 0;
+        case WM_DESTROY:
+            g_mirror.Stop();
+            RemoveTray();
+            WTSUnRegisterSessionNotification(hwnd);
+            PostQuitMessage(0);
+            return 0;
+    }
+    return DefWindowProcW(hwnd, message, wparam, lparam);
+}
+
+std::filesystem::path DataDir() {
+    PWSTR roaming = nullptr;
+    std::filesystem::path dir;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &roaming))) dir = std::filesystem::path(roaming) / L"hdr-mirror";
+    CoTaskMemFree(roaming);
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    return dir;
+}
+
+}  // namespace
+
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     if (wcsstr(commandLine, L"--list-displays")) {
         PrintDisplays();
         return 0;
     }
+    HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\\hdr-mirror-single");
+    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+        // 이미 실행 중이면 그쪽 설정 창을 연다
+        if (HWND existing = FindWindowW(L"hdr-mirror-main", nullptr)) PostMessageW(existing, WM_OPEN_SETTINGS, 0, 0);
+        return 0;
+    }
+
+    g_dataDir = DataDir();
+    const auto logPath = g_dataDir / L"stats.log";
+    std::error_code ec;
+    if (std::filesystem::exists(logPath, ec) && std::filesystem::file_size(logPath, ec) > 1024 * 1024) std::filesystem::remove(logPath, ec);
+    SetAppLogPath(logPath);
+    AppLog("app start");
+    g_config = LoadConfig(g_dataDir / L"config.ini");
+
+    WNDCLASSW wc{};
+    wc.lpfnWndProc = MainProc;
+    wc.hInstance = instance;
+    wc.lpszClassName = L"hdr-mirror-main";
+    RegisterClassW(&wc);
+    g_main = CreateWindowExW(0, wc.lpszClassName, L"hdr-mirror", 0, 0, 0, 0, 0, nullptr, nullptr, instance, nullptr);
+    g_taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
+    WTSRegisterSessionNotification(g_main, NOTIFY_FOR_THIS_SESSION);
+    UpdateTray(NIM_ADD);
+    SetTimer(g_main, TIMER_TICK, 1000, nullptr);
+    if (g_config) RecoverTick();
+    else OpenSettings();  // 설정이 없거나 손상됐으면 설정 창부터 연다
+
+    MSG message;
+    while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+        if (g_settings && IsDialogMessageW(g_settings, &message)) continue;
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+    }
+    if (g_font) DeleteObject(g_font);
+    CloseHandle(single);
     return 0;
 }
