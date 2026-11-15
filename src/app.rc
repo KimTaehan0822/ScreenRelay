@@ -1,0 +1,2 @@
+// exe 아이콘. 그림은 tools/make_icon.py로 만든다
+1 ICON "app.ico"

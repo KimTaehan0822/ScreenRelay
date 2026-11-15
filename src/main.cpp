@@ -454,7 +454,7 @@ void OpenSettings() {
         wc.lpszClassName = L"ScreenRelay-settings";
         wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
         wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-        wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+        wc.hIcon = LoadIconW(wc.hInstance, MAKEINTRESOURCEW(1));  // app.rc의 아이콘. 작은 크기는 Windows가 같은 파일에서 고른다
         return RegisterClassW(&wc) != 0;
     }();
     (void)registered;
