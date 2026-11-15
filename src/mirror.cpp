@@ -98,6 +98,8 @@ struct Mirror::Impl {
     std::atomic<uint64_t> captured{0}, presented{0};
     std::atomic<uint32_t> captureFps{0}, outputFps{0};
     std::atomic<bool> lost{false}, stopping{false};
+    std::atomic<uint64_t> generation{0};  // Stop마다 올린다. 늦게 도착한 이전 세션의 콜백을 걸러 낸다
+    winrt::event_token frameToken{};
     uint32_t outputHz = 0;
     bool running = false;
     std::thread renderThread;
@@ -106,18 +108,17 @@ struct Mirror::Impl {
     wgc::Direct3D11CaptureFramePool pool{nullptr};
     wgc::GraphicsCaptureSession session{nullptr};
     wdx::Direct3D11::IDirect3DDevice winrtDevice{nullptr};
-    winrt::Windows::Graphics::SizeInt32 poolSize{};
 
-    void StoreFrame(ID3D11Texture2D* frame);
+    void StoreFrame(ID3D11Texture2D* frame, uint64_t gen);
     void StartCapture(HMONITOR monitor);
     void RenderLoop(UINT width, UINT height, com_ptr<IDXGIAdapter1> adapter);
 };
 
-void Mirror::Impl::StoreFrame(ID3D11Texture2D* frame) {
+void Mirror::Impl::StoreFrame(ID3D11Texture2D* frame, uint64_t gen) {
     D3D11_TEXTURE2D_DESC desc{};
     frame->GetDesc(&desc);
     std::lock_guard lock(ctxMutex);
-    if (stopping || !device) return;
+    if (stopping || !device || gen != generation) return;  // 이전 디바이스의 텍스처를 새 디바이스에 복사하면 안 된다
     if (!latest || desc.Width != latestW || desc.Height != latestH) {
         D3D11_TEXTURE2D_DESC copy{};
         copy.Width = desc.Width;
@@ -148,30 +149,36 @@ void Mirror::Impl::StartCapture(HMONITOR monitor) {
     winrtDevice = inspectable.as<wdx::Direct3D11::IDirect3DDevice>();
 
     constexpr auto format = wdx::DirectXPixelFormat::B8G8R8A8UIntNormalized;  // Windows의 HDR→SDR 변환을 쓴다
-    poolSize = item.Size();
-    pool = wgc::Direct3D11CaptureFramePool::CreateFreeThreaded(winrtDevice, format, 2, poolSize);
-    pool.FrameArrived([this, format](const wgc::Direct3D11CaptureFramePool& sender, const auto&) {
+    const auto size = item.Size();
+    pool = wgc::Direct3D11CaptureFramePool::CreateFreeThreaded(winrtDevice, format, 2, size);
+    const uint64_t gen = generation;
+    // 콜백은 다른 스레드에서 오므로 Stop이 바꾸는 멤버 대신 자기 복사본(디바이스, 크기)만 쓴다
+    frameToken = pool.FrameArrived([this, format, gen, rtDevice = winrtDevice, poolSize = size](const wgc::Direct3D11CaptureFramePool& sender,
+                                                                                               const auto&) mutable {
         try {
             auto frame = sender.TryGetNextFrame();
-            if (!frame || stopping) return;
-            auto size = frame.ContentSize();
-            if (size.Width != poolSize.Width || size.Height != poolSize.Height) {
-                poolSize = size;
-                sender.Recreate(winrtDevice, format, 2, size);
+            if (!frame || stopping || gen != generation) return;
+            auto content = frame.ContentSize();
+            if (content.Width != poolSize.Width || content.Height != poolSize.Height) {
+                poolSize = content;
+                sender.Recreate(rtDevice, format, 2, content);
                 return;
             }
             namespace interop = ::Windows::Graphics::DirectX::Direct3D11;
             com_ptr<ID3D11Texture2D> texture;
             winrt::check_hresult(frame.Surface().as<interop::IDirect3DDxgiInterfaceAccess>()->GetInterface(IID_PPV_ARGS(texture.put())));
-            StoreFrame(texture.get());
+            StoreFrame(texture.get(), gen);
         } catch (const winrt::hresult_error& error) {
             AppLog("capture frame failed hr=0x%08X", static_cast<unsigned>(error.code().value));
-            lost = true;
+            if (gen == generation) lost = true;
+        } catch (...) {
+            AppLog("capture frame failed");
+            if (gen == generation) lost = true;
         }
     });
-    item.Closed([this](const auto&, const auto&) {
+    item.Closed([this, gen](const auto&, const auto&) {
         AppLog("capture item closed");
-        lost = true;
+        if (gen == generation) lost = true;
     });
 
     session = pool.CreateCaptureSession(item);
@@ -208,7 +215,7 @@ void Mirror::Impl::RenderLoop(UINT width, UINT height, com_ptr<IDXGIAdapter1> ad
     factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
     auto swapChain = swapChain1.as<IDXGISwapChain2>();
     swapChain->SetMaximumFrameLatency(1);
-    HANDLE waitable = swapChain->GetFrameLatencyWaitableObject();
+    winrt::handle waitable{swapChain->GetFrameLatencyWaitableObject()};  // 중간에 예외가 나도 닫히게 한다
 
     com_ptr<ID3D11Texture2D> backBuffer;
     winrt::check_hresult(swapChain->GetBuffer(0, IID_PPV_ARGS(backBuffer.put())));
@@ -240,7 +247,7 @@ void Mirror::Impl::RenderLoop(UINT width, UINT height, com_ptr<IDXGIAdapter1> ad
     ULONGLONG nextSecond = GetTickCount64() + 1000, nextMinute = GetTickCount64() + 60'000;
 
     while (!stopping) {
-        WaitForSingleObjectEx(waitable, 100, TRUE);  // 짧게 기다려 Stop 요청을 늦지 않게 본다
+        WaitForSingleObjectEx(waitable.get(), 100, TRUE);  // 짧게 기다려 Stop 요청을 늦지 않게 본다
         HRESULT hr;
         {
             std::lock_guard lock(ctxMutex);
@@ -303,7 +310,6 @@ void Mirror::Impl::RenderLoop(UINT width, UINT height, com_ptr<IDXGIAdapter1> ad
             minutePresented = p;
         }
     }
-    CloseHandle(waitable);
 }
 
 Mirror::Mirror() : impl_(std::make_unique<Impl>()) {}
@@ -364,11 +370,19 @@ bool Mirror::Start(const DisplayInfo& source, const DisplayInfo& output) {
             } catch (const winrt::hresult_error& error) {
                 AppLog("output failed hr=0x%08X", static_cast<unsigned>(error.code().value));
                 m.lost = true;
+            } catch (...) {  // 무인으로 도는 프로그램이 std::terminate로 꺼지지 않게 한다
+                AppLog("output failed");
+                m.lost = true;
             }
         });
     } catch (const winrt::hresult_error& error) {
         AppLog("start failed hr=0x%08X", static_cast<unsigned>(error.code().value));
         m.running = true;  // Stop이 만든 것을 모두 정리하게 한다
+        Stop();
+        return false;
+    } catch (...) {
+        AppLog("start failed");
+        m.running = true;
         Stop();
         return false;
     }
@@ -381,11 +395,14 @@ void Mirror::Stop() {
     auto& m = *impl_;
     if (!m.running) return;
     m.stopping = true;
+    ++m.generation;  // 이후에 도착하는 이전 세션 콜백은 모두 무시된다
     try {
+        if (m.pool && m.frameToken) m.pool.FrameArrived(m.frameToken);  // 새 콜백이 들어오지 않게 먼저 해제한다
         if (m.session) m.session.Close();
         if (m.pool) m.pool.Close();
     } catch (const winrt::hresult_error&) {
     }
+    m.frameToken = {};
     m.session = nullptr;
     m.pool = nullptr;
     m.item = nullptr;

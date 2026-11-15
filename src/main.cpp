@@ -115,6 +115,11 @@ HICON MakeNumberIcon(const std::wstring& text, COLORREF color, bool filled) {
     HDC dc = CreateCompatibleDC(screen);
     HBITMAP color32 = CreateDIBSection(screen, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
     ReleaseDC(nullptr, screen);
+    if (!dc || !color32 || !bits) {  // GDI 자원이 바닥나면 이번 갱신은 건너뛴다
+        if (color32) DeleteObject(color32);
+        if (dc) DeleteDC(dc);
+        return nullptr;
+    }
     HGDIOBJ oldBitmap = SelectObject(dc, color32);
     RECT r{0, 0, size, size};
     HBRUSH background = CreateSolidBrush(filled ? color : RGB(32, 32, 32));
@@ -154,6 +159,7 @@ void UpdateTray(DWORD message) {
     for (int i = 0; i < 2; ++i) {
         const auto color = ColorOf(StatusColor(fps[i], hz, connected));
         HICON icon = MakeNumberIcon(connected ? std::to_wstring(fps[i]) : L"--", color, i == 0);
+        if (!icon) continue;  // 이전 아이콘을 그대로 둔다
         NOTIFYICONDATAW nid{sizeof(nid)};
         nid.hWnd = g_main;
         nid.uID = i == 0 ? TRAY_CAPTURE : TRAY_OUTPUT;
@@ -197,16 +203,22 @@ void RecoverTick() {
     auto wanted = current ? PickRefreshMode(EnumerateModes(output->gdiName), current->width, current->height, g_config->refreshHz) : std::nullopt;
     const auto key = output->devicePath + L"@" + std::to_wstring(g_config->refreshHz) + L"@" + std::to_wstring(current ? current->width : 0);
     if (current && wanted && NeedsReapply(*wanted, *current) && key != g_applyFailedKey) {
-        if (ApplyMode(output->gdiName, *wanted)) {
+        const bool applied = ApplyMode(output->gdiName, *wanted);
+        auto after = CurrentMode(output->gdiName);
+        if (applied && after && !NeedsReapply(*wanted, *after)) {
             AppLog("reapplied %ls", FormatMode(*wanted).c_str());
             g_restartNeeded = true;
         } else {
+            // 실패했거나, 성공이라면서 다른 모드로 남았다(예: 120을 받아 119로 보고). 매초 다시 바꾸면 화면이 깜박이므로 한 번만 시도한다
+            if (applied) g_restartNeeded = true;
             AppLog("could not apply %ls, keeping current mode", FormatMode(*wanted).c_str());
             g_applyFailedKey = key;
         }
     }
     if (g_restartNeeded || !g_mirror.IsRunning()) {
         if (GetTickCount64() < g_retryAfter) return;
+        // 시작 직후 끊기는 경우(Start는 성공을 돌려줌)에도 매초 창을 만들었다 지우지 않게 다음 시도를 미룬다
+        if (g_mirror.IsLost()) g_retryAfter = GetTickCount64() + 5000;
         g_restartNeeded = false;
         // 다시 읽는다: 모드를 바꿨으면 디스플레이 위치·크기가 달라졌을 수 있다
         source = FindDisplay(g_config->sourcePath);
@@ -319,7 +331,14 @@ void ApplySettings() {
         return;
     }
     const uint32_t hz = IsDlgButtonChecked(g_settings, ID_HZ120) ? 120 : IsDlgButtonChecked(g_settings, ID_HZ60) ? 60 : 0;
-    const auto& output = g_displays[o];
+    // 창을 연 뒤 연결이 바뀌면 \\.\DISPLAYn 번호가 달라질 수 있다. 다른 모니터의 주사율을 바꾸지 않게 지금 다시 찾는다
+    auto fresh = FindDisplay(g_displays[o].devicePath);
+    if (!fresh || !FindDisplay(g_displays[s].devicePath)) {
+        FillSettings();
+        SetStatus(L"디스플레이 연결이 바뀌었습니다. 목록을 새로 읽었으니 다시 고르고 적용을 누르세요.");
+        return;
+    }
+    const auto& output = *fresh;
     auto mode = hz ? ModeFor(output, hz) : std::nullopt;
     if (!mode) {
         SetStatus(L"이 디스플레이의 현재 해상도에서는 고른 주사율을 쓸 수 없습니다.");
@@ -522,6 +541,8 @@ LRESULT CALLBACK MainProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
             if (wparam == WTS_SESSION_UNLOCK) g_restartNeeded = true;
             return 0;
         case WM_DESTROY:
+            // 주사율 변경을 확인하는 중에 종료하면, 저장하지 않은 주사율이 남지 않게 되돌린다
+            if (g_confirmLeft > 0 && g_previousMode) ApplyMode(g_confirmGdi, *g_previousMode);
             g_mirror.Stop();
             RemoveTray();
             WTSUnRegisterSessionNotification(hwnd);
