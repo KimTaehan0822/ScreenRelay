@@ -75,7 +75,18 @@ $rows | Set-Content -Encoding UTF8 (Join-Path $out 'samples.csv')
 
 if ($pm) { $pm.WaitForExit(15000) | Out-Null }
 $spikeLog = Join-Path $here 'spike.log'
-if (Test-Path $spikeLog) { Copy-Item $spikeLog $out }
+if (Test-Path $spikeLog) {
+    # spike.exe가 실행 중이면 로그를 쓰고 있어서 Copy-Item이 실패하므로, 쓰기를 허용한 채로 읽는다
+    try {
+        $source = [IO.File]::Open($spikeLog, 'Open', 'Read', 'ReadWrite')
+        try {
+            $target = [IO.File]::Create((Join-Path $out 'spike.log'))
+            try { $source.CopyTo($target) } finally { $target.Dispose() }
+        } finally { $source.Dispose() }
+    } catch {
+        Write-Host "  spike.log 복사 실패: $($_.Exception.Message) (나중에 spike를 끄고 직접 복사하세요)"
+    }
+}
 
 Write-Host "측정 끝. 송출컴으로 올립니다..."
 foreach ($file in Get-ChildItem $out -File) {
