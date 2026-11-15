@@ -10,3 +10,9 @@ add_compile_definitions(UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 
 add_executable(spike spike/spike.cpp spike/spike.manifest)
 target_link_libraries(spike PRIVATE d3d11 dxgi d3dcompiler windowsapp user32)
+
+enable_testing()
+add_library(core STATIC src/core.cpp)
+add_executable(test_core tests/test_core.cpp)
+target_link_libraries(test_core PRIVATE core)
+add_test(NAME test_core COMMAND test_core)

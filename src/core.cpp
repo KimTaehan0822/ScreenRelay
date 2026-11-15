@@ -1,0 +1,115 @@
+#include "core.h"
+
+#include <windows.h>
+
+#include <algorithm>
+#include <charconv>
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+
+std::vector<DisplayMode> NormalizeModes(std::vector<DisplayMode> modes) {
+    auto key = [](const DisplayMode& m) { return std::tuple(m.width, m.height, m.dmFrequency); };
+    std::sort(modes.begin(), modes.end(), [&](const auto& a, const auto& b) { return key(a) > key(b); });
+    modes.erase(std::unique(modes.begin(), modes.end()), modes.end());
+    return modes;
+}
+
+std::wstring FormatMode(const DisplayMode& mode) {
+    wchar_t text[64];
+    const uint32_t next = mode.dmFrequency + 1;
+    // Windows는 NTSC 계열 주사율(60/1.001 등)을 내림한 정수로 보고한다
+    if (next == 24 || next == 30 || next == 60 || next == 120 || next == 144 || next == 240)
+        swprintf_s(text, L"%u×%u @ %.2fHz", mode.width, mode.height, next / 1.001);
+    else
+        swprintf_s(text, L"%u×%u @ %uHz", mode.width, mode.height, mode.dmFrequency);
+    return text;
+}
+
+std::optional<DisplayMode> PickRefreshMode(const std::vector<DisplayMode>& modes, uint32_t width, uint32_t height, uint32_t targetHz) {
+    for (uint32_t hz : {targetHz, targetHz - 1}) {
+        for (const auto& m : modes)
+            if (m.width == width && m.height == height && m.dmFrequency == hz) return m;
+    }
+    return std::nullopt;
+}
+
+RectF ComputeLetterbox(uint32_t srcW, uint32_t srcH, uint32_t dstW, uint32_t dstH) {
+    if (!srcW || !srcH || !dstW || !dstH) return {};
+    RectF r;
+    // 넓은 쪽을 정확히 맞춰 소수점 오차로 1픽셀 틈이 생기지 않게 한다
+    if (static_cast<uint64_t>(srcW) * dstH >= static_cast<uint64_t>(srcH) * dstW) {
+        r.w = static_cast<float>(dstW);
+        r.h = static_cast<float>(srcH) * dstW / srcW;
+    } else {
+        r.h = static_cast<float>(dstH);
+        r.w = static_cast<float>(srcW) * dstH / srcH;
+    }
+    r.x = (dstW - r.w) / 2;
+    r.y = (dstH - r.h) / 2;
+    return r;
+}
+
+static std::string ToUtf8(const std::wstring& text) {
+    int size = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
+    std::string out(size, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), out.data(), size, nullptr, nullptr);
+    return out;
+}
+
+static std::wstring FromUtf8(const std::string& text) {
+    int size = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), nullptr, 0);
+    std::wstring out(size, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), out.data(), size);
+    return out;
+}
+
+std::optional<Config> LoadConfig(const std::filesystem::path& path) {
+    std::ifstream file(path, std::ios::binary);
+    if (!file) return std::nullopt;
+    Config config;
+    bool hasRefresh = false;
+    std::string line;
+    while (std::getline(file, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        auto eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        std::string key = line.substr(0, eq), value = line.substr(eq + 1);
+        if (key == "source") config.sourcePath = FromUtf8(value);
+        else if (key == "output") config.outputPath = FromUtf8(value);
+        else if (key == "refresh") {
+            auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), config.refreshHz);
+            hasRefresh = ec == std::errc() && end == value.data() + value.size();
+        }
+    }
+    if (config.sourcePath.empty() || config.outputPath.empty() || !hasRefresh) return std::nullopt;
+    if (config.refreshHz != 60 && config.refreshHz != 120) return std::nullopt;
+    return config;
+}
+
+bool SaveConfig(const std::filesystem::path& path, const Config& config) {
+    std::error_code ec;
+    std::filesystem::create_directories(path.parent_path(), ec);
+    auto temp = path;
+    temp += L".tmp";
+    {
+        std::ofstream file(temp, std::ios::binary | std::ios::trunc);
+        file << "source=" << ToUtf8(config.sourcePath) << "\noutput=" << ToUtf8(config.outputPath) << "\nrefresh=" << config.refreshHz << "\n";
+        if (!file.flush()) return false;
+    }
+    // 임시 파일을 통째로 바꿔서, 쓰는 도중 전원이 꺼져도 설정 파일이 깨지지 않게 한다
+    return MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+}
+
+bool IsValidSelection(const std::wstring& sourcePath, const std::wstring& outputPath) {
+    return !sourcePath.empty() && !outputPath.empty() && sourcePath != outputPath;
+}
+
+bool NeedsReapply(const DisplayMode& saved, const DisplayMode& current) {
+    return !(saved == current);
+}
+
+IconColor StatusColor(uint32_t fps, uint32_t targetHz, bool connected) {
+    if (!connected) return IconColor::Red;
+    return fps * 100 >= targetHz * 95 ? IconColor::Green : IconColor::Orange;
+}
