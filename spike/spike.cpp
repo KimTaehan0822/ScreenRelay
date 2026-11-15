@@ -154,7 +154,7 @@ static wgc::GraphicsCaptureSession g_session{nullptr};
 static wdx::Direct3D11::IDirect3DDevice g_winrtDevice{nullptr};
 static winrt::Windows::Graphics::SizeInt32 g_poolSize{};
 
-static void StartWgc(const Display& source) {
+static void StartWgc(const Display& source, DWORD outputHz) {
     using namespace winrt::Windows::Foundation::Metadata;
     auto interop = winrt::get_activation_factory<wgc::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
     winrt::check_hresult(interop->CreateForMonitor(source.desc.Monitor, winrt::guid_of<wgc::GraphicsCaptureItem>(),
@@ -192,6 +192,14 @@ static void StartWgc(const Display& source) {
         g_session.IsBorderRequired(false);
     } catch (const winrt::hresult_error& error) {
         Log("wgc: border removal failed hr=0x%08X", static_cast<unsigned>(error.code().value));
+    }
+    try {
+        // 기본값은 초당 약 60번으로 제한된다. 출력 주사율에 맞추되 0.5ms 여유를 둬 vsync 한 번을 놓치지 않게 한다
+        const int64_t ticks = outputHz > 0 ? 10'000'000LL / outputHz - 5'000 : 0;
+        g_session.MinUpdateInterval(winrt::Windows::Foundation::TimeSpan{ticks});
+        Log("wgc: min update interval=%.2fms (output %luHz)", ticks / 10'000.0, outputHz);
+    } catch (const winrt::hresult_error& error) {
+        Log("wgc: min update interval failed hr=0x%08X", static_cast<unsigned>(error.code().value));
     }
     g_session.StartCapture();
 }
@@ -392,11 +400,13 @@ static int Run(int argc, wchar_t** argv) {
     SetConsoleCP(CP_UTF8);
     std::wstring capture;
     int sourceIndex = -1, outputIndex = -1;
+    bool highGpuPriority = false;
     for (int i = 1; i + 1 < argc; i += 2) {
         std::wstring name = argv[i];
         if (name == L"--capture") capture = argv[i + 1];
         else if (name == L"--source") sourceIndex = _wtoi(argv[i + 1]);
         else if (name == L"--output") outputIndex = _wtoi(argv[i + 1]);
+        else if (name == L"--gpu-priority") highGpuPriority = std::wstring(argv[i + 1]) == L"high";
     }
 
     winrt::init_apartment(winrt::apartment_type::multi_threaded);
@@ -423,6 +433,7 @@ static int Run(int argc, wchar_t** argv) {
         sourceIndex = Ask("캡처할 게임 모니터 번호", suggestedSource);
         outputIndex = Ask("내보낼 캡처보드 쪽 번호", suggestedSource == 0 ? 1 : 0);
         capture = Ask("캡처 방식 (1=WGC, 2=DDA)", 1) == 2 ? L"dda" : L"wgc";
+        highGpuPriority = Ask("GPU 우선순위 (1=기본, 2=높임)", 1) == 2;
     }
     const int count = static_cast<int>(displays.size());
     if ((capture != L"wgc" && capture != L"dda") || sourceIndex < 0 || sourceIndex >= count || outputIndex < 0 ||
@@ -451,6 +462,15 @@ static int Run(int argc, wchar_t** argv) {
     D3D_FEATURE_LEVEL level{};
     winrt::check_hresult(D3D11CreateDevice(source.adapter.get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr,
                                            0, D3D11_SDK_VERSION, g_device.put(), &level, g_ctx.put()));
+    if (highGpuPriority) {
+        HRESULT hr = g_device.as<IDXGIDevice>()->SetGPUThreadPriority(7);  // 게임보다 먼저 처리되게 한다 (범위 -7~7)
+        Log("gpu priority=7 hr=0x%08X", static_cast<unsigned>(hr));
+    } else {
+        Log("gpu priority=default");
+    }
+    DEVMODEW outputMode{};
+    outputMode.dmSize = sizeof(outputMode);
+    EnumDisplaySettingsW(output.desc.DeviceName, ENUM_CURRENT_SETTINGS, &outputMode);
 
     WNDCLASSW windowClass{};
     windowClass.lpfnWndProc = OutputWndProc;
@@ -476,7 +496,7 @@ static int Run(int argc, wchar_t** argv) {
 
     try {
         if (capture == L"wgc") {
-            StartWgc(source);
+            StartWgc(source, outputMode.dmDisplayFrequency);
         } else {
             std::thread(RunDda, source).detach();
         }
