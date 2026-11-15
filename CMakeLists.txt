@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(hdr-mirror LANGUAGES CXX)
+project(ScreenRelay LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -17,5 +17,5 @@ add_executable(test_core tests/test_core.cpp)
 target_link_libraries(test_core PRIVATE core)
 add_test(NAME test_core COMMAND test_core)
 
-add_executable(hdr-mirror WIN32 src/main.cpp src/displays.cpp src/mirror.cpp src/app.manifest)
-target_link_libraries(hdr-mirror PRIVATE core d3d11 dxgi d3dcompiler windowsapp user32 gdi32 shell32 advapi32 wtsapi32 ole32)
+add_executable(ScreenRelay WIN32 src/main.cpp src/displays.cpp src/mirror.cpp src/app.manifest)
+target_link_libraries(ScreenRelay PRIVATE core d3d11 dxgi d3dcompiler windowsapp user32 gdi32 shell32 advapi32 wtsapi32 ole32)

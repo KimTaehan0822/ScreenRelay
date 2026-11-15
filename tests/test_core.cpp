@@ -8,7 +8,7 @@
 namespace fs = std::filesystem;
 
 static fs::path TempDir() {
-    auto dir = fs::temp_directory_path() / "hdr-mirror-test";
+    auto dir = fs::temp_directory_path() / "ScreenRelay-test";
     fs::create_directories(dir);
     return dir;
 }

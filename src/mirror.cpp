@@ -350,7 +350,7 @@ bool Mirror::Start(const DisplayInfo& source, const DisplayInfo& output) {
             WNDCLASSW windowClass{};
             windowClass.lpfnWndProc = OutputWndProc;
             windowClass.hInstance = GetModuleHandleW(nullptr);
-            windowClass.lpszClassName = L"hdr-mirror-output";
+            windowClass.lpszClassName = L"ScreenRelay-output";
             windowClass.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
             windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
             return RegisterClassW(&windowClass) != 0;
@@ -358,7 +358,7 @@ bool Mirror::Start(const DisplayInfo& source, const DisplayInfo& output) {
         (void)registered;
         const RECT& r = output.rect;
         const UINT width = r.right - r.left, height = r.bottom - r.top;
-        m.hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"hdr-mirror-output", L"hdr-mirror", WS_POPUP, r.left, r.top,
+        m.hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"ScreenRelay-output", L"ScreenRelay", WS_POPUP, r.left, r.top,
                                  width, height, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
         if (!m.hwnd) winrt::throw_last_error();
         ShowWindow(m.hwnd, SW_SHOWNOACTIVATE);

@@ -1,4 +1,4 @@
-// hdr-mirror 본체: 트레이 FPS 아이콘, 설정 창, 자동 복구, 자동 실행.
+// ScreenRelay 본체: 트레이 FPS 아이콘, 설정 창, 자동 복구, 자동 실행.
 #include <windows.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -25,7 +25,7 @@ constexpr int ID_SOURCE = 200, ID_OUTPUT = 201, ID_HZ60 = 202, ID_HZ120 = 203, I
               ID_APPLY = 207, ID_CLOSE = 208, ID_LABEL_SOURCE = 209, ID_LABEL_OUTPUT = 210, ID_LABEL_HZ = 211;
 constexpr int CONFIRM_SECONDS = 15;
 const wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-const wchar_t kRunValue[] = L"hdr-mirror";
+const wchar_t kRunValue[] = L"ScreenRelay";
 
 std::filesystem::path g_dataDir;
 std::optional<Config> g_config;
@@ -155,7 +155,7 @@ void UpdateTray(DWORD message) {
     const bool connected = g_mirror.IsRunning();
     const uint32_t hz = g_mirror.OutputHz();
     const uint32_t fps[2] = {g_mirror.CaptureFps(), g_mirror.OutputFps()};
-    const auto tip = L"hdr-mirror · " + StatusText(fps[0], fps[1], connected);
+    const auto tip = L"ScreenRelay · " + StatusText(fps[0], fps[1], connected);
     for (int i = 0; i < 2; ++i) {
         const auto color = ColorOf(StatusColor(fps[i], hz, connected));
         HICON icon = MakeNumberIcon(connected ? std::to_wstring(fps[i]) : L"--", color, i == 0);
@@ -307,7 +307,7 @@ void FinishConfirm(bool keep) {
     SetDlgItemTextW(g_settings, ID_CLOSE, L"닫기");
     if (keep) {
         if (!SaveConfig(g_dataDir / L"config.ini", g_pendingConfig)) {
-            SetStatus(L"설정을 저장하지 못했습니다. %APPDATA%\\hdr-mirror 폴더에 쓸 수 있는지 확인하세요.");
+            SetStatus(L"설정을 저장하지 못했습니다. %APPDATA%\\ScreenRelay 폴더에 쓸 수 있는지 확인하세요.");
             return;
         }
         g_config = g_pendingConfig;
@@ -447,14 +447,14 @@ void OpenSettings() {
         WNDCLASSW wc{};
         wc.lpfnWndProc = SettingsProc;
         wc.hInstance = GetModuleHandleW(nullptr);
-        wc.lpszClassName = L"hdr-mirror-settings";
+        wc.lpszClassName = L"ScreenRelay-settings";
         wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
         wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
         wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
         return RegisterClassW(&wc) != 0;
     }();
     (void)registered;
-    g_settings = CreateWindowExW(0, L"hdr-mirror-settings", L"hdr-mirror 설정", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+    g_settings = CreateWindowExW(0, L"ScreenRelay-settings", L"ScreenRelay 설정", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
                                  CW_USEDEFAULT, CW_USEDEFAULT, 100, 100, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     NONCLIENTMETRICSW metrics{sizeof(metrics)};
     SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0, GetDpiForWindow(g_settings));
@@ -552,10 +552,25 @@ LRESULT CALLBACK MainProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
     return DefWindowProcW(hwnd, message, wparam, lparam);
 }
 
+// 예전 이름(hdr-mirror)으로 쓰던 설정을 가져오고, 예전 자동 실행 등록이 두 번 실행되지 않게 지운다
+void MigrateFromOldName() {
+    std::error_code ec;
+    const auto oldConfig = g_dataDir.parent_path() / L"hdr-mirror" / L"config.ini";
+    const auto newConfig = g_dataDir / L"config.ini";
+    if (!std::filesystem::exists(newConfig, ec) && std::filesystem::exists(oldConfig, ec)) {
+        std::filesystem::copy_file(oldConfig, newConfig, ec);
+        AppLog("copied settings from hdr-mirror");
+    }
+    if (RegDeleteKeyValueW(HKEY_CURRENT_USER, kRunKey, L"hdr-mirror") == ERROR_SUCCESS) {
+        AppLog("removed old hdr-mirror autostart");
+        SetAutostart(true);  // 예전 등록이 있었다면 사용자가 자동 실행을 원한 것이다
+    }
+}
+
 std::filesystem::path DataDir() {
     PWSTR roaming = nullptr;
     std::filesystem::path dir;
-    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &roaming))) dir = std::filesystem::path(roaming) / L"hdr-mirror";
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &roaming))) dir = std::filesystem::path(roaming) / L"ScreenRelay";
     CoTaskMemFree(roaming);
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
@@ -569,10 +584,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
         PrintDisplays();
         return 0;
     }
-    HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\\hdr-mirror-single");
+    HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\\ScreenRelay-single");
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         // 이미 실행 중이면 그쪽 설정 창을 연다
-        if (HWND existing = FindWindowW(L"hdr-mirror-main", nullptr)) PostMessageW(existing, WM_OPEN_SETTINGS, 0, 0);
+        if (HWND existing = FindWindowW(L"ScreenRelay-main", nullptr)) PostMessageW(existing, WM_OPEN_SETTINGS, 0, 0);
         return 0;
     }
 
@@ -582,14 +597,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     if (std::filesystem::exists(logPath, ec) && std::filesystem::file_size(logPath, ec) > 1024 * 1024) std::filesystem::remove(logPath, ec);
     SetAppLogPath(logPath);
     AppLog("app start");
+    MigrateFromOldName();
     g_config = LoadConfig(g_dataDir / L"config.ini");
 
     WNDCLASSW wc{};
     wc.lpfnWndProc = MainProc;
     wc.hInstance = instance;
-    wc.lpszClassName = L"hdr-mirror-main";
+    wc.lpszClassName = L"ScreenRelay-main";
     RegisterClassW(&wc);
-    g_main = CreateWindowExW(0, wc.lpszClassName, L"hdr-mirror", 0, 0, 0, 0, 0, nullptr, nullptr, instance, nullptr);
+    g_main = CreateWindowExW(0, wc.lpszClassName, L"ScreenRelay", 0, 0, 0, 0, 0, nullptr, nullptr, instance, nullptr);
     g_taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
     WTSRegisterSessionNotification(g_main, NOTIFY_FOR_THIS_SESSION);
     UpdateTray(NIM_ADD);
