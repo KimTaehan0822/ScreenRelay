@@ -16,3 +16,6 @@ add_library(core STATIC src/core.cpp)
 add_executable(test_core tests/test_core.cpp)
 target_link_libraries(test_core PRIVATE core)
 add_test(NAME test_core COMMAND test_core)
+
+add_executable(hdr-mirror WIN32 src/main.cpp src/displays.cpp src/app.manifest)
+target_link_libraries(hdr-mirror PRIVATE core user32)

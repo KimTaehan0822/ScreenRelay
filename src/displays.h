@@ -1,0 +1,23 @@
+// Windows 디스플레이 정보 읽기와 주사율 적용.
+#pragma once
+#include <windows.h>
+
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "core.h"
+
+struct DisplayInfo {
+    std::wstring devicePath;    // 재부팅해도 바뀌지 않는 모니터 경로. 설정에 저장한다
+    std::wstring gdiName;       // \\.\DISPLAY1 처럼 재부팅 때 바뀔 수 있는 이름
+    std::wstring friendlyName;  // EDID의 모니터 이름
+    RECT rect{};
+    bool hdrOn = false;
+};
+
+std::vector<DisplayInfo> EnumerateDisplays();
+std::optional<DisplayInfo> FindDisplay(const std::wstring& devicePath);
+std::vector<DisplayMode> EnumerateModes(const std::wstring& gdiName);
+std::optional<DisplayMode> CurrentMode(const std::wstring& gdiName);
+bool ApplyMode(const std::wstring& gdiName, const DisplayMode& mode);
