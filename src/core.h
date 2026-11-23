@@ -23,10 +23,17 @@ RectF ComputeLetterbox(uint32_t srcW, uint32_t srcH, uint32_t dstW, uint32_t dst
 
 // DISPLAYCONFIG_SDR_WHITE_LEVEL 값을 니트로 바꾼다 (Windows "SDR 콘텐츠 밝기")
 float SdrWhiteNits(unsigned long level);
+// 밝기 %를 적용했을 때 출력의 흰색이 되는 HDR 니트
+uint32_t EffectiveWhiteNits(float sdrWhiteNits, uint32_t brightnessPct);
+std::wstring BrightnessText(uint32_t brightnessPct, uint32_t whiteNits);  // "100% (기준 흰색 480니트)"
+// 톤 매핑 곡선. m = max(r,g,b) (1.0 = 출력 흰색), peak = 원본 최대 밝기(같은 단위). 0.75까지는 그대로, peak에서 1.0
+float ToneMapMax(float m, float peak);
 
 struct Config {
     std::wstring sourcePath, outputPath;
     uint32_t refreshHz = 0;  // 60 또는 120
+    uint32_t brightnessPct = 100;  // HDR 출력 밝기 50~200, 5 단위. 100은 Windows SDR 콘텐츠 밝기 그대로
+    bool toneMap = false;          // HDR 하이라이트를 자르지 않고 부드럽게 눌러 넣기
 };
 std::optional<Config> LoadConfig(const std::filesystem::path& path);
 bool SaveConfig(const std::filesystem::path& path, const Config& config);

@@ -1,5 +1,6 @@
 #undef NDEBUG  // Release 빌드에서도 assert가 동작하게 한다
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 
@@ -56,6 +57,38 @@ static void TestConfig() {
     assert(!LoadConfig(WriteFile("partial.ini", "source=a\n")));  // 값 누락
     assert(!LoadConfig(WriteFile("nan.ini", "source=a\noutput=b\nrefresh=abc\n")));
     assert(!LoadConfig(WriteFile("hz.ini", "source=a\noutput=b\nrefresh=75\n")));  // 60과 120만 허용
+
+    Config hdr{L"a", L"b", 120, 150, true};
+    assert(SaveConfig(path, hdr));
+    auto saved = LoadConfig(path);
+    assert(saved && saved->brightnessPct == 150 && saved->toneMap);
+    auto old = LoadConfig(WriteFile("old.ini", "source=a\noutput=b\nrefresh=60\n"));  // 밝기 설정이 없던 예전 파일
+    assert(old && old->brightnessPct == 100 && !old->toneMap);
+    auto bad = LoadConfig(WriteFile("bad.ini", "source=a\noutput=b\nrefresh=60\nbrightness=7\ntonemap=5\n"));
+    assert(bad && bad->brightnessPct == 100 && !bad->toneMap);  // 잘못된 값은 기본값, 설정 전체는 살린다
+    auto odd = LoadConfig(WriteFile("odd.ini", "source=a\noutput=b\nrefresh=60\nbrightness=abc\n"));
+    assert(odd && odd->brightnessPct == 100);
+    auto step = LoadConfig(WriteFile("step.ini", "source=a\noutput=b\nrefresh=60\nbrightness=103\n"));
+    assert(step && step->brightnessPct == 100);  // 5% 단위만
+}
+
+static void TestBrightness() {
+    assert(EffectiveWhiteNits(480, 100) == 480 && EffectiveWhiteNits(480, 200) == 240 && EffectiveWhiteNits(480, 50) == 960);
+    assert(EffectiveWhiteNits(80, 50) == 160);
+    assert(BrightnessText(100, 480) == L"100% (기준 흰색 480니트)");
+}
+
+static void TestToneMap() {
+    assert(ToneMapMax(0.5f, 2.0f) == 0.5f);                  // 무릎 아래는 그대로
+    assert(std::abs(ToneMapMax(2.0f, 2.0f) - 1.0f) < 1e-5f);  // 최대에서 정확히 1
+    assert(ToneMapMax(1.5f, 1.0f) == 1.5f);                   // P <= 1이면 곡선 없음
+    float prev = 0;
+    for (float m = 0; m <= 2.0f; m += 0.01f) {
+        const float y = ToneMapMax(m, 2.0f);
+        assert(y >= prev && y <= 1.0f + 1e-5f);  // 단조 증가, 1을 넘지 않음
+        prev = y;
+    }
+    assert(std::abs((ToneMapMax(0.7501f, 2.0f) - ToneMapMax(0.75f, 2.0f)) / 0.0001f - 1.0f) < 0.01f);  // 무릎에서 기울기 1
 }
 
 static void TestSelection() {
@@ -91,6 +124,8 @@ static void TestSdrWhite() {
 }
 
 int main() {
+    TestBrightness();
+    TestToneMap();
     TestSdrWhite();
     TestAutostartCommand();
     TestStatusText();

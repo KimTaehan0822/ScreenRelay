@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -80,6 +81,13 @@ std::optional<Config> LoadConfig(const std::filesystem::path& path) {
         else if (key == "refresh") {
             auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), config.refreshHz);
             hasRefresh = ec == std::errc() && end == value.data() + value.size();
+        } else if (key == "brightness") {
+            // 밝기와 톤 매핑은 나중에 생긴 설정이라, 없거나 이상하면 기본값을 쓰고 나머지 설정은 살린다
+            uint32_t pct = 0;
+            auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), pct);
+            if (ec == std::errc() && end == value.data() + value.size() && pct >= 50 && pct <= 200 && pct % 5 == 0) config.brightnessPct = pct;
+        } else if (key == "tonemap") {
+            if (value == "0" || value == "1") config.toneMap = value == "1";
         }
     }
     if (config.sourcePath.empty() || config.outputPath.empty() || !hasRefresh) return std::nullopt;
@@ -94,7 +102,8 @@ bool SaveConfig(const std::filesystem::path& path, const Config& config) {
     temp += L".tmp";
     {
         std::ofstream file(temp, std::ios::binary | std::ios::trunc);
-        file << "source=" << ToUtf8(config.sourcePath) << "\noutput=" << ToUtf8(config.outputPath) << "\nrefresh=" << config.refreshHz << "\n";
+        file << "source=" << ToUtf8(config.sourcePath) << "\noutput=" << ToUtf8(config.outputPath) << "\nrefresh=" << config.refreshHz << "\nbrightness=" << config.brightnessPct
+             << "\ntonemap=" << (config.toneMap ? 1 : 0) << "\n";
         if (!file.flush()) return false;
     }
     // 임시 파일을 통째로 바꿔서, 쓰는 도중 전원이 꺼져도 설정 파일이 깨지지 않게 한다
@@ -124,3 +133,19 @@ IconColor StatusColor(uint32_t fps, uint32_t targetHz, bool connected) {
 }
 
 float SdrWhiteNits(unsigned long level) { return level ? level * 80.f / 1000.f : 80.f; }
+
+uint32_t EffectiveWhiteNits(float sdrWhiteNits, uint32_t brightnessPct) {
+    return static_cast<uint32_t>(std::lround(sdrWhiteNits * 100.0 / brightnessPct));
+}
+
+std::wstring BrightnessText(uint32_t brightnessPct, uint32_t whiteNits) {
+    return std::to_wstring(brightnessPct) + L"% (기준 흰색 " + std::to_wstring(whiteNits) + L"니트)";
+}
+
+float ToneMapMax(float m, float peak) {
+    constexpr float ks = 0.75f;  // 무릎: 여기까지는 원본 그대로 둔다
+    if (peak <= 1.0f || m <= ks) return m;
+    const float t = (std::min(m, peak) - ks) / (peak - ks);
+    const float a = (peak - ks) / (1.0f - ks);  // 무릎에서 기울기 1로 이어지게 하는 값
+    return ks + (1.0f - ks) * t * a / (1.0f + (a - 1.0f) * t);
+}
