@@ -70,7 +70,10 @@ Windows 11 puts new icons in the hidden area (^). To keep them visible, turn on 
 
 ## Good to know
 
-- **HDR conversion:** When HDR is on for the game monitor, ScreenRelay uses **SDR content brightness** in Windows **Settings → System → Display → HDR** as the white level when converting to SDR. If the output looks too dark or too bright, adjust that slider. Changes apply within one second.
+- **HDR conversion:** When HDR is on for the game monitor, ScreenRelay uses **SDR content brightness** in Windows **Settings → System → Display → HDR** as the white level when converting to SDR, the same way as OBS's Force SDR. SDR content such as the desktop, browsers, and regular games looks the same whatever this value is. Only HDR games and HDR video get brighter or darker with it. Changes apply within one second.
+  - **If an HDR game looks too dark or blown out in the output:** set the game's reference white (paper white, UI brightness, and so on) close to the SDR content brightness value. A lower reference white makes the output dark, and a higher one blows out bright areas.
+  - **Areas brighter than SDR white:** the sun, explosions, and bright skies are clipped to white.
+  - **Auto HDR and RTX Video HDR:** Windows Auto HDR or NVIDIA RTX Video HDR turns regular games and video into HDR, so their bright areas can be blown out too.
 - **Capture card display:** ScreenRelay covers this display with a full-screen window, so don't keep other windows there. It's best to keep HDR off on the capture card display.
 - **Automatic recovery:** ScreenRelay reconnects by itself after sleep, screen lock, resolution changes, a disconnected capture card, or a graphics driver restart.
 - **RivaTuner (RTSS):** The RivaTuner FPS overlay does not attach to ScreenRelay's output. It may still attach if you turn on `ForceHooking` in RivaTuner yourself.
