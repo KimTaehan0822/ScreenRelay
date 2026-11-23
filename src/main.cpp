@@ -1,5 +1,6 @@
 // ScreenRelay 본체: 트레이 FPS 아이콘, 설정 창, 자동 복구, 자동 실행.
 #include <windows.h>
+#include <commctrl.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <wtsapi32.h>
@@ -25,7 +26,8 @@ constexpr UINT TIMER_CONFIRM = 2;  // 1초: 주사율 변경 확인 카운트다
 constexpr UINT TRAY_CAPTURE = 1, TRAY_OUTPUT = 2;
 constexpr UINT MENU_SETTINGS = 100, MENU_AUTOSTART = 101, MENU_EXIT = 102;
 constexpr int ID_SOURCE = 200, ID_OUTPUT = 201, ID_HZ60 = 202, ID_HZ120 = 203, ID_AUTOSTART = 204, ID_WARNING = 205, ID_STATUS = 206,
-              ID_APPLY = 207, ID_CLOSE = 208, ID_LABEL_SOURCE = 209, ID_LABEL_OUTPUT = 210, ID_LABEL_HZ = 211;
+              ID_APPLY = 207, ID_CLOSE = 208, ID_LABEL_SOURCE = 209, ID_LABEL_OUTPUT = 210, ID_LABEL_HZ = 211,
+              ID_LABEL_BRIGHT = 212, ID_BRIGHT = 213, ID_BRIGHT_TEXT = 214, ID_TONEMAP = 215;
 constexpr int CONFIRM_SECONDS = 15;
 const wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 const wchar_t kRunValue[] = L"ScreenRelay";
@@ -275,6 +277,38 @@ void RefreshOutputOptions() {
                     output.hdrOn ? L"이 디스플레이는 Windows HDR이 켜져 있습니다. 캡처보드 쪽은 HDR을 끄고 쓰는 것을 권장합니다." : L"");
 }
 
+// 트랙바 한 칸 = 5%. 10~40칸이 50~200%다
+uint32_t SliderPct() { return static_cast<uint32_t>(SendDlgItemMessageW(g_settings, ID_BRIGHT, TBM_GETPOS, 0, 0)) * 5; }
+bool ToneMapChecked() { return IsDlgButtonChecked(g_settings, ID_TONEMAP) == BST_CHECKED; }
+
+// 고른 게임 모니터의 SDR 흰색으로 니트를 보여 주고, HDR이 꺼져 있으면 밝기 설정을 막는다
+void RefreshBrightness() {
+    const int s = SelectedIndex(ID_SOURCE);
+    const bool valid = s >= 0 && s < static_cast<int>(g_displays.size());
+    const bool hdr = valid && g_displays[s].hdrOn;
+    const float white = valid ? g_displays[s].sdrWhiteNits : 80.f;
+    SetDlgItemTextW(g_settings, ID_BRIGHT_TEXT, BrightnessText(SliderPct(), EffectiveWhiteNits(white, SliderPct())).c_str());
+    for (int id : {ID_BRIGHT, ID_BRIGHT_TEXT, ID_TONEMAP}) EnableWindow(GetDlgItem(g_settings, id), hdr);
+}
+
+// 밝기와 톤 매핑은 화면 모드를 바꾸지 않아 위험이 없으므로 움직이는 즉시 출력에 넣고 저장한다
+void ApplyHdrOutput() {
+    const uint32_t pct = SliderPct();
+    const bool toneMap = ToneMapChecked();
+    g_mirror.SetBrightness(pct);
+    g_mirror.SetToneMap(toneMap);
+    RefreshBrightness();
+    if (g_confirmLeft > 0) {  // 주사율 확인 중이면 유지할 설정에도 넣어야 유지 뒤에 되돌아가지 않는다
+        g_pendingConfig.brightnessPct = pct;
+        g_pendingConfig.toneMap = toneMap;
+    }
+    if (!g_config) return;
+    g_config->brightnessPct = pct;
+    g_config->toneMap = toneMap;
+    if (!SaveConfig(g_dataDir / L"config.ini", *g_config))
+        SetStatus(L"설정을 저장하지 못했습니다. %APPDATA%\\ScreenRelay 폴더에 쓸 수 있는지 확인하세요.");
+}
+
 void FillSettings() {
     g_displays = EnumerateDisplays();
     HWND source = GetDlgItem(g_settings, ID_SOURCE), output = GetDlgItem(g_settings, ID_OUTPUT);
@@ -299,7 +333,10 @@ void FillSettings() {
     CheckDlgButton(g_settings, ID_HZ60, g_config && g_config->refreshHz == 60 ? BST_CHECKED : BST_UNCHECKED);
     CheckDlgButton(g_settings, ID_HZ120, g_config && g_config->refreshHz == 120 ? BST_CHECKED : BST_UNCHECKED);
     CheckDlgButton(g_settings, ID_AUTOSTART, !g_config || IsAutostartEnabled() ? BST_CHECKED : BST_UNCHECKED);
+    SendDlgItemMessageW(g_settings, ID_BRIGHT, TBM_SETPOS, TRUE, (g_config ? g_config->brightnessPct : 100) / 5);
+    CheckDlgButton(g_settings, ID_TONEMAP, g_config && g_config->toneMap ? BST_CHECKED : BST_UNCHECKED);
     RefreshOutputOptions();
+    RefreshBrightness();
     SetStatus(g_config ? StatusText(g_mirror.CaptureFps(), g_mirror.OutputFps(), g_mirror.IsRunning())
                        : L"게임 모니터와 캡처보드 쪽 디스플레이를 고르고 적용을 누르세요.");
 }
@@ -348,7 +385,7 @@ void ApplySettings() {
         SetStatus(L"이 디스플레이의 현재 해상도에서는 고른 주사율을 쓸 수 없습니다.");
         return;
     }
-    g_pendingConfig = {g_displays[s].devicePath, output.devicePath, hz};
+    g_pendingConfig = {g_displays[s].devicePath, output.devicePath, hz, SliderPct(), ToneMapChecked()};
     g_previousMode = CurrentMode(output.gdiName);
     g_confirmGdi = output.gdiName;
     if (!g_previousMode || !NeedsReapply(*mode, *g_previousMode)) {
@@ -389,6 +426,13 @@ void LayoutSettings(HWND hwnd) {
     place(ID_HZ60, margin, Scale(hwnd, 90), row);
     place(ID_HZ120, margin + Scale(hwnd, 100), Scale(hwnd, 90), row);
     y += row + gap * 2;
+    label(ID_LABEL_BRIGHT);
+    const int brightText = Scale(hwnd, 180);
+    place(ID_BRIGHT, margin, width - brightText - gap, row);
+    place(ID_BRIGHT_TEXT, margin + width - brightText, brightText, row);
+    y += row + gap;
+    place(ID_TONEMAP, margin, width, row);
+    y += row + gap * 2;
     place(ID_AUTOSTART, margin, width, row);
     y += row + gap;
     place(ID_WARNING, margin, width, row * 2);
@@ -411,6 +455,12 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpa
                 case ID_OUTPUT:
                     if (HIWORD(wparam) == CBN_SELCHANGE) RefreshOutputOptions();
                     return 0;
+                case ID_SOURCE:
+                    if (HIWORD(wparam) == CBN_SELCHANGE) RefreshBrightness();
+                    return 0;
+                case ID_TONEMAP:
+                    if (HIWORD(wparam) == BN_CLICKED) ApplyHdrOutput();
+                    return 0;
                 case ID_APPLY:
                     if (g_confirmLeft > 0) FinishConfirm(true);
                     else ApplySettings();
@@ -421,6 +471,9 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpa
                     return 0;
             }
             break;
+        case WM_HSCROLL:
+            if (reinterpret_cast<HWND>(lparam) == GetDlgItem(hwnd, ID_BRIGHT)) ApplyHdrOutput();
+            return 0;
         case WM_TIMER:
             if (wparam == TIMER_CONFIRM) {
                 if (g_confirmLeft <= 0) return 0;
@@ -471,6 +524,12 @@ void OpenSettings() {
     Control(g_settings, L"STATIC", L"출력 주사율", 0, ID_LABEL_HZ);
     Control(g_settings, L"BUTTON", L"60Hz", BS_AUTORADIOBUTTON | WS_TABSTOP | WS_GROUP, ID_HZ60);
     Control(g_settings, L"BUTTON", L"120Hz", BS_AUTORADIOBUTTON, ID_HZ120);
+    Control(g_settings, L"STATIC", L"HDR 출력 밝기", 0, ID_LABEL_BRIGHT);
+    HWND slider = Control(g_settings, TRACKBAR_CLASSW, L"", TBS_HORZ | TBS_NOTICKS | WS_TABSTOP, ID_BRIGHT);
+    SendMessageW(slider, TBM_SETRANGE, TRUE, MAKELPARAM(10, 40));
+    SendMessageW(slider, TBM_SETPAGESIZE, 0, 2);
+    Control(g_settings, L"STATIC", L"", 0, ID_BRIGHT_TEXT);
+    Control(g_settings, L"BUTTON", L"하이라이트 부드럽게 (톤 매핑)", BS_AUTOCHECKBOX | WS_TABSTOP, ID_TONEMAP);
     Control(g_settings, L"BUTTON", L"Windows 시작 시 자동 실행", BS_AUTOCHECKBOX | WS_TABSTOP | WS_GROUP, ID_AUTOSTART);
     Control(g_settings, L"STATIC", L"", 0, ID_WARNING);
     Control(g_settings, L"STATIC", L"", 0, ID_STATUS);
@@ -603,6 +662,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     AppLog("app start");
     MigrateFromOldName();
     g_config = LoadConfig(g_dataDir / L"config.ini");
+    if (g_config) {  // Mirror는 다시 시작해도 이 값을 유지한다
+        g_mirror.SetBrightness(g_config->brightnessPct);
+        g_mirror.SetToneMap(g_config->toneMap);
+    }
+    INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_BAR_CLASSES};
+    InitCommonControlsEx(&controls);  // 설정 창의 밝기 트랙바
 
     WNDCLASSW wc{};
     wc.lpfnWndProc = MainProc;
