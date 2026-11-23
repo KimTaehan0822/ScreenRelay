@@ -58,9 +58,22 @@ VsOut VsMain(uint id : SV_VertexID) {
     o.position = float4(o.uv * float2(2, -2) + float2(-1, 1), 0, 1);
     return o;
 }
-cbuffer Params : register(b0) { float scale; };
-// HDR 원본(scRGB, 1.0 = 80니트)이면 scale = 80 / SDR 기준 흰색. OBS "SDR 강제"와 같은 계산이다
-float4 PsMain(VsOut i) : SV_Target { return float4(source.Sample(linearSampler, i.uv).rgb * scale, 1); }
+cbuffer Params : register(b0) { float scale; float peak; float toneMap; float pad; };
+// core.cpp의 ToneMapMax와 같은 식이다. 바꿀 때는 둘 다 바꾼다
+float ToneMapMax(float m, float p) {
+    const float ks = 0.75;
+    if (p <= 1 || m <= ks) return m;
+    float t = (min(m, p) - ks) / (p - ks);
+    float a = (p - ks) / (1 - ks);
+    return ks + (1 - ks) * t * a / (1 + (a - 1) * t);
+}
+// HDR 원본(scRGB, 1.0 = 80니트)이면 scale = 80 / SDR 기준 흰색 × 밝기. OBS "SDR 강제"와 같은 계산에 밝기만 곱한다
+float4 PsMain(VsOut i) : SV_Target {
+    float3 c = source.Sample(linearSampler, i.uv).rgb * scale;
+    float m = max(c.r, max(c.g, c.b));
+    if (toneMap > 0.5 && m > 0.75) c *= ToneMapMax(m, peak) / m;  // 색 비율을 지키려고 가장 밝은 채널 기준으로 줄인다
+    return float4(c, 1);
+}
 )";
 
 static LRESULT CALLBACK OutputWndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
@@ -105,6 +118,9 @@ struct Mirror::Impl {
     uint32_t outputHz = 0;
     bool hdr = false;  // 원본 모니터 HDR이 켜져 있으면 FP16으로 받아 직접 SDR로 바꾼다
     std::atomic<float> sdrWhiteNits{80};
+    std::atomic<uint32_t> brightnessPct{100};
+    std::atomic<bool> toneMap{false};
+    float maxNits = 1000;  // 원본 모니터 최대 밝기. 톤 매핑에서 "가장 밝은 빛"으로 쓴다
     bool running = false;
     std::thread renderThread;
     HWND hwnd = nullptr;
@@ -278,8 +294,13 @@ void Mirror::Impl::RenderLoop(UINT width, UINT height, com_ptr<IDXGIAdapter1> ad
                     ID3D11SamplerState* samplers[] = {sampler.get()};
                     ctx->PSSetShaderResources(0, 1, views);
                     ctx->PSSetSamplers(0, 1, samplers);
-                    const float scale[4] = {hdr ? 80.f / std::max(sdrWhiteNits.load(), 1.f) : 1.f};
-                    ctx->UpdateSubresource(params.get(), 0, nullptr, scale, 0, 0);
+                    float values[4] = {1.f, 0.f, 0.f, 0.f};  // 원본 HDR이 꺼져 있으면 밝기와 톤 매핑을 쓰지 않는다
+                    if (hdr) {
+                        values[0] = 80.f / std::max(sdrWhiteNits.load(), 1.f) * brightnessPct.load() / 100.f;
+                        values[1] = maxNits * values[0] / 80.f;
+                        values[2] = toneMap ? 1.f : 0.f;
+                    }
+                    ctx->UpdateSubresource(params.get(), 0, nullptr, values, 0, 0);
                     ID3D11Buffer* buffers[] = {params.get()};
                     ctx->PSSetConstantBuffers(0, 1, buffers);
                     ctx->Draw(3, 0);
@@ -348,6 +369,11 @@ bool Mirror::Start(const DisplayInfo& source, const DisplayInfo& output) {
     }
     DXGI_OUTPUT_DESC sourceDesc{};
     sourceOutput->GetDesc(&sourceDesc);
+    m.maxNits = 1000;
+    if (auto output6 = sourceOutput.try_as<IDXGIOutput6>()) {
+        DXGI_OUTPUT_DESC1 desc1{};
+        if (SUCCEEDED(output6->GetDesc1(&desc1)) && desc1.MaxLuminance > 0) m.maxNits = desc1.MaxLuminance;
+    }
 
     m.lost = false;
     m.stopping = false;
@@ -403,8 +429,8 @@ bool Mirror::Start(const DisplayInfo& source, const DisplayInfo& output) {
         return false;
     }
     m.running = true;
-    AppLog("started %ls -> %ls @ %uHz hdr=%d sdrWhite=%.0f", source.friendlyName.c_str(), output.friendlyName.c_str(), m.outputHz, m.hdr,
-           source.sdrWhiteNits);
+    AppLog("started %ls -> %ls @ %uHz hdr=%d sdrWhite=%.0f maxNits=%.0f brightness=%u tonemap=%d", source.friendlyName.c_str(),
+           output.friendlyName.c_str(), m.outputHz, m.hdr, source.sdrWhiteNits, m.maxNits, m.brightnessPct.load(), m.toneMap.load());
     return true;
 }
 
@@ -446,3 +472,5 @@ uint32_t Mirror::CaptureFps() const { return impl_->captureFps; }
 uint32_t Mirror::OutputFps() const { return impl_->outputFps; }
 uint32_t Mirror::OutputHz() const { return impl_->outputHz; }
 void Mirror::SetSdrWhiteNits(float nits) { impl_->sdrWhiteNits = nits; }
+void Mirror::SetBrightness(uint32_t pct) { impl_->brightnessPct = pct; }
+void Mirror::SetToneMap(bool on) { impl_->toneMap = on; }

@@ -24,6 +24,8 @@ public:
     uint32_t OutputFps() const;
     uint32_t OutputHz() const;
     void SetSdrWhiteNits(float nits);  // HDR 원본을 SDR로 바꿀 때 기준 흰색
+    void SetBrightness(uint32_t pct);  // HDR 출력 밝기 %. 어느 스레드에서든 부를 수 있다
+    void SetToneMap(bool on);
 
 private:
     struct Impl;
