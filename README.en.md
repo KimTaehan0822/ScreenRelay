@@ -34,6 +34,9 @@ The settings window and the tray menu are in Korean only for now. Use this table
 | 캡처할 게임 모니터 | Game monitor to capture |
 | 내보낼 캡처보드 쪽 디스플레이 | Capture card display to send to |
 | 출력 주사율 | Output refresh rate |
+| HDR 출력 밝기 | HDR output brightness |
+| 하이라이트 부드럽게 (톤 매핑) | Soften highlights (tone mapping) |
+| 기준 흰색 ○니트 | Reference white ○ nits |
 | Windows 시작 시 자동 실행 | Start with Windows |
 | 적용 / 닫기 | Apply / Close |
 | 유지 / 되돌리기 | Keep / Revert |
@@ -47,6 +50,8 @@ The settings window and the tray menu are in Korean only for now. Use this table
    - **캡처할 게임 모니터** (game monitor to capture)
    - **내보낼 캡처보드 쪽 디스플레이** (capture card display)
    - **출력 주사율** (output refresh rate): 60Hz or 120Hz. A rate the capture card display can't use at its current resolution is greyed out.
+   - **HDR 출력 밝기** (HDR output brightness): only available when HDR is on for the game monitor. See "Good to know" below.
+   - **하이라이트 부드럽게 (톤 매핑)** (soften highlights)
    - **Windows 시작 시 자동 실행** (start with Windows)
 3. If the refresh rate changes, press **유지** (Keep) within 15 seconds. Otherwise the previous rate comes back. This protects you if the capture card display goes blank.
 4. From then on, ScreenRelay starts when you sign in to Windows and sends the picture with the saved settings. The settings window does not open again.
@@ -71,6 +76,8 @@ Windows 11 puts new icons in the hidden area (^). To keep them visible, turn on 
 ## Good to know
 
 - **HDR conversion:** When HDR is on for the game monitor, ScreenRelay uses **SDR content brightness** in Windows **Settings → System → Display → HDR** as the white level when converting to SDR, the same way as OBS's Force SDR. SDR content such as the desktop, browsers, and regular games looks the same whatever this value is. Only HDR games and HDR video get brighter or darker with it. Changes apply within one second.
+  - **HDR 출력 밝기 (HDR output brightness, settings window):** changes only the output brightness and leaves your own monitor alone. It goes from 50% to 200%, and 100% follows the Windows value. The nits in parentheses are the HDR level that becomes white in the output, for example `100% (기준 흰색 480니트)` means 480 nits. Match it to the game's reference white (paper white). Changes apply and save immediately.
+  - **하이라이트 부드럽게 (톤 매핑) (soften highlights, settings window):** when checked, areas brighter than the reference white are compressed smoothly instead of clipped, so fewer parts blow out. White in normal content gets slightly darker. Off by default.
   - **If an HDR game looks too dark or blown out in the output:** set the game's reference white (paper white, UI brightness, and so on) close to the SDR content brightness value. A lower reference white makes the output dark, and a higher one blows out bright areas.
   - **Areas brighter than SDR white:** the sun, explosions, and bright skies are clipped to white.
   - **Auto HDR and RTX Video HDR:** Windows Auto HDR or NVIDIA RTX Video HDR turns regular games and video into HDR, so their bright areas can be blown out too.

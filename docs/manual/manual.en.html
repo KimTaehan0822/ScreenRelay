@@ -18,6 +18,9 @@
 <tr><td>캡처할 게임 모니터</td><td>Game monitor to capture</td></tr>
 <tr><td>내보낼 캡처보드 쪽 디스플레이</td><td>Capture card display to send to</td></tr>
 <tr><td>출력 주사율</td><td>Output refresh rate</td></tr>
+<tr><td>HDR 출력 밝기</td><td>HDR output brightness</td></tr>
+<tr><td>하이라이트 부드럽게 (톤 매핑)</td><td>Soften highlights (tone mapping)</td></tr>
+<tr><td>기준 흰색 ○니트</td><td>Reference white ○ nits</td></tr>
 <tr><td>Windows 시작 시 자동 실행</td><td>Start with Windows</td></tr>
 <tr><td>적용 / 닫기</td><td>Apply / Close</td></tr>
 <tr><td>유지 / 되돌리기</td><td>Keep / Revert</td></tr>
@@ -53,6 +56,8 @@
 <tr><td>캡처할 게임 모니터 (game monitor)</td><td>The monitor you play on. A monitor with HDR on is preselected.</td></tr>
 <tr><td>내보낼 캡처보드 쪽 디스플레이 (capture card display)</td><td>The display that goes into the capture card. It must be different from the game monitor.</td></tr>
 <tr><td>출력 주사율 (output refresh rate)</td><td>60Hz or 120Hz. A rate the capture card display can't use at its current resolution is greyed out.</td></tr>
+<tr><td>HDR 출력 밝기 (HDR output brightness)</td><td>Only available when HDR is on for the game monitor. Leave it at 100% at first and adjust later if needed (see "When the HDR picture is too dark or too bright").</td></tr>
+<tr><td>하이라이트 부드럽게 (톤 매핑) (soften highlights)</td><td>Leave it off at first. Turn it on when bright areas of HDR games blow out.</td></tr>
 <tr><td>Windows 시작 시 자동 실행 (start with Windows)</td><td>When checked, ScreenRelay starts when you sign in to Windows.</td></tr>
 </tbody></table>
 <ol start="3">
@@ -103,6 +108,18 @@
 
 <section><h2>When the HDR picture is too dark or too bright</h2>
 <p>When HDR is on for the game monitor, ScreenRelay uses Windows <strong>SDR content brightness</strong> as the white level when converting to SDR. OBS's Force SDR uses the same reference.</p>
+<p><strong>The easiest way is to adjust it in the ScreenRelay settings window.</strong> Only the output changes, and your own monitor stays as it is.</p>
+<ol>
+<li><p>Left-click a tray icon to open the settings window.</p></li>
+<li><p>Move the <strong>HDR 출력 밝기</strong> (HDR output brightness) slider while watching the capture card picture (for example, the preview in your streaming software). It applies and saves immediately, so there is no need to press Apply.</p></li>
+<li><p>If bright areas blow out, turn on <strong>하이라이트 부드럽게 (톤 매핑)</strong> (soften highlights).</p></li>
+</ol>
+<table><thead><tr><th>Shown</th><th>Meaning</th></tr></thead><tbody>
+<tr><td>Percent</td><td>50% to 200%. 100% follows Windows SDR content brightness. Further right means a brighter output.</td></tr>
+<tr><td>(기준 흰색 ○니트)</td><td>The HDR level, in nits, that becomes white in the output. Match it to the game's reference white (paper white).</td></tr>
+<tr><td>Tone mapping</td><td>Compresses areas brighter than the reference white smoothly instead of clipping them. White in normal content gets slightly darker. Off by default.</td></tr>
+</tbody></table>
+<p>To adjust it on the Windows side instead:</p>
 <ol>
 <li><p>In Windows <strong>Settings → System → Display</strong>, select the game monitor and open <strong>HDR</strong>.</p></li>
 <li><p>Adjust the <strong>SDR content brightness</strong> slider. The capture card picture follows within one second.</p></li>
