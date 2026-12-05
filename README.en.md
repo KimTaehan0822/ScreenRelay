@@ -42,6 +42,7 @@ The settings window and the tray menu are in Korean only for now. Use this table
 | 적용 / 닫기 | Apply / Close |
 | 유지 / 되돌리기 | Keep / Revert |
 | 설정 열기 / 종료 | Open settings / Exit (tray menu) |
+| 새 버전 ○ 받기 | Get new version ○ |
 | 캡처 / 출력 / 연결됨 / 연결 끊김 | Capture / Output / Connected / Disconnected (tooltip) |
 
 ## How to use
@@ -88,6 +89,7 @@ Windows 11 puts new icons in the hidden area (^). To keep them visible, turn on 
 - **RivaTuner (RTSS):** The RivaTuner FPS overlay does not attach to ScreenRelay's output. It may still attach if you turn on `ForceHooking` in RivaTuner yourself.
 - **GPU 우선순위 최고 (실험적) (highest GPU priority, experimental):** when checked, the graphics card handles ScreenRelay's output work first. A warning dialog appears when you turn it on. In testing it actually lowered the output frame rate (slowest 1%: 110 → 56). It may help only when the graphics card is at 100%, so turn it off if stutter increases. It applies and saves immediately.
 - **When the graphics card is at 100%:** If a game uses the whole graphics card, the output can stutter now and then. Lowering the game's FPS limit or graphics settings a little helps.
+- **New-version notice:** once a day ScreenRelay checks GitHub for a new release. When there is one, "새 버전 ○ 받기" (get new version) appears at the top of the tray menu, in the icon tooltip, and in the settings window; it opens the release page. Nothing pops up over the game. Without internet, mirroring is not affected.
 - **Settings and logs:** They are in `%APPDATA%\ScreenRelay`. `config.ini` holds the settings, and `stats.log` records capture and output speed every minute. `stats.log` is deleted on the next start once it is larger than 1MB.
 
 ## Uninstall
