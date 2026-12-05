@@ -10,6 +10,16 @@ param(
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 
+# PresentMon이 없으면 게임·출력 프레임을 못 재서 측정이 반쪽이 된다. 조용히 진행하지 말고 처음에 멈춘다
+if (-not (Get-ChildItem $here -Filter 'PresentMon*.exe' | Select-Object -First 1)) {
+    Write-Host ""
+    Write-Host "PresentMon이 이 폴더에 없어서 측정을 시작하지 않습니다." -ForegroundColor Red
+    Write-Host "측정 키트 폴더(ScreenRelay-measure)를 통째로 옮겨서, 그 안의 measure-relay.bat을 실행하세요."
+    Write-Host "이 폴더: $here"
+    Read-Host "Enter를 누르면 닫습니다"
+    exit 1
+}
+
 if ($Auto -and -not $Label) {
     # GPU 우선순위를 켜고 끈 측정을 폴더 이름만 보고 구분할 수 있게 설정 파일에서 읽어 붙인다
     $gpu = '0'
