@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 struct DisplayMode {
@@ -28,6 +29,11 @@ uint32_t EffectiveWhiteNits(float sdrWhiteNits, uint32_t brightnessPct);
 std::wstring BrightnessText(uint32_t brightnessPct, uint32_t whiteNits);  // "100% (기준 흰색 480니트)"
 // 톤 매핑 곡선. m = max(r,g,b) (1.0 = 출력 흰색), peak = 원본 최대 밝기(같은 단위). 0.75까지는 그대로, peak에서 1.0
 float ToneMapMax(float m, float peak);
+
+// 새 버전 알림: "v1.2.3" 같은 깃허브 태그가 지금 버전보다 새 것인지 (앞 세 자리, 빠진 자리는 0)
+bool IsNewerVersion(std::string_view latestTag, std::string_view current);
+// 깃허브 releases/latest 응답에서 tag_name 값을 꺼낸다
+std::optional<std::string> ParseTagName(std::string_view json);
 
 struct Config {
     std::wstring sourcePath, outputPath;

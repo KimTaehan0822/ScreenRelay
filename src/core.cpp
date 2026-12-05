@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
@@ -150,4 +151,39 @@ float ToneMapMax(float m, float peak) {
     const float t = (std::min(m, peak) - ks) / (peak - ks);
     const float a = (peak - ks) / (1.0f - ks);  // 무릎에서 기울기 1로 이어지게 하는 값
     return ks + (1.0f - ks) * t * a / (1.0f + (a - 1.0f) * t);
+}
+
+// "v1.2.3+build"의 앞 세 숫자. 숫자로 시작하지 않으면 비어 있다
+static std::optional<std::array<int, 3>> VersionParts(std::string_view version) {
+    if (!version.empty() && (version[0] == 'v' || version[0] == 'V')) version.remove_prefix(1);
+    std::array<int, 3> parts{};
+    for (int i = 0; i < 3 && !version.empty(); ++i) {
+        int value = 0;
+        auto [end, ec] = std::from_chars(version.data(), version.data() + version.size(), value);
+        if (ec != std::errc()) {
+            if (i == 0) return std::nullopt;
+            break;
+        }
+        parts[i] = value;
+        version.remove_prefix(end - version.data());
+        if (version.empty() || version[0] != '.') break;
+        version.remove_prefix(1);
+    }
+    return parts;
+}
+
+bool IsNewerVersion(std::string_view latestTag, std::string_view current) {
+    auto a = VersionParts(latestTag), b = VersionParts(current);
+    return a && b && *a > *b;
+}
+
+std::optional<std::string> ParseTagName(std::string_view json) {
+    // shortcut: 작은 문자열 검색으로 꺼낸다. 깃허브 응답에서 tag_name은 한 번만, 이스케이프 없이 나온다
+    auto key = json.find("\"tag_name\"");
+    if (key == std::string_view::npos) return std::nullopt;
+    auto start = json.find('"', json.find(':', key) + 1);
+    if (start == std::string_view::npos) return std::nullopt;
+    auto end = json.find('"', start + 1);
+    if (end == std::string_view::npos || end == start + 1) return std::nullopt;
+    return std::string(json.substr(start + 1, end - start - 1));
 }

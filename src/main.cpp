@@ -3,6 +3,7 @@
 #include <commctrl.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <winhttp.h>
 #include <wtsapi32.h>
 
 #include <fcntl.h>
@@ -10,6 +11,7 @@
 
 #include <cstdio>
 #include <string>
+#include <thread>
 
 #include "displays.h"
 #include "mirror.h"
@@ -21,14 +23,16 @@ namespace {
 
 constexpr UINT WM_TRAY = WM_APP + 1;
 constexpr UINT WM_OPEN_SETTINGS = WM_APP + 2;
+constexpr UINT WM_UPDATE_FOUND = WM_APP + 3;  // lParam: new std::wstring(태그). 받는 쪽이 지운다
+constexpr UINT TIMER_UPDATE = 3;  // 하루마다 새 버전 확인
 constexpr UINT TIMER_TICK = 1;     // 1초: 아이콘 갱신과 복구 확인
 constexpr UINT TIMER_CONFIRM = 2;  // 1초: 주사율 변경 확인 카운트다운
 constexpr UINT TRAY_CAPTURE = 1, TRAY_OUTPUT = 2;
-constexpr UINT MENU_SETTINGS = 100, MENU_AUTOSTART = 101, MENU_EXIT = 102;
+constexpr UINT MENU_SETTINGS = 100, MENU_AUTOSTART = 101, MENU_EXIT = 102, MENU_UPDATE = 103;
 constexpr int ID_SOURCE = 200, ID_OUTPUT = 201, ID_HZ60 = 202, ID_HZ120 = 203, ID_AUTOSTART = 204, ID_WARNING = 205, ID_STATUS = 206,
               ID_APPLY = 207, ID_CLOSE = 208, ID_LABEL_SOURCE = 209, ID_LABEL_OUTPUT = 210, ID_LABEL_HZ = 211,
               ID_LABEL_BRIGHT = 212, ID_BRIGHT = 213, ID_BRIGHT_TEXT = 214, ID_TONEMAP = 215,
-              ID_GPU_PRIORITY = 216, ID_GPU_WARNING = 217;
+              ID_GPU_PRIORITY = 216, ID_GPU_WARNING = 217, ID_UPDATE = 218;
 constexpr int CONFIRM_SECONDS = 15;
 const wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 const wchar_t kRunValue[] = L"ScreenRelay";
@@ -157,11 +161,67 @@ HICON MakeNumberIcon(const std::wstring& text, COLORREF color, bool filled) {
     return icon;
 }
 
+// ---------- 새 버전 알림 ----------
+// 다른 플러그인과 같은 방식: 하루에 한 번 깃허브 최신 릴리즈를 보고, 새 버전이면 트레이 메뉴·툴팁·설정 창에만 조용히 알린다.
+// 게임컴 화면은 방송에 나가므로 팝업은 띄우지 않는다. 인터넷이 없거나 실패하면 아무것도 하지 않는다.
+std::wstring g_updateTag;
+constexpr wchar_t kReleasePage[] = L"https://github.com/KimTaehan0822/ScreenRelay/releases/latest";
+
+std::string OwnVersion() {  // app.rc의 FILEVERSION을 읽어 "0.2.0"으로
+    wchar_t path[MAX_PATH];
+    GetModuleFileNameW(nullptr, path, MAX_PATH);
+    DWORD handle = 0, size = GetFileVersionInfoSizeW(path, &handle);
+    std::string data(size, '\0');
+    VS_FIXEDFILEINFO* info = nullptr;
+    UINT length = 0;
+    if (!size || !GetFileVersionInfoW(path, 0, size, data.data()) || !VerQueryValueW(data.data(), L"\\", reinterpret_cast<void**>(&info), &length))
+        return {};
+    return std::to_string(HIWORD(info->dwFileVersionMS)) + "." + std::to_string(LOWORD(info->dwFileVersionMS)) + "." +
+           std::to_string(HIWORD(info->dwFileVersionLS));
+}
+
+std::optional<std::string> FetchLatestTag() {
+    std::optional<std::string> tag;
+    HINTERNET session = WinHttpOpen(L"ScreenRelay", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    HINTERNET connect = session ? WinHttpConnect(session, L"api.github.com", INTERNET_DEFAULT_HTTPS_PORT, 0) : nullptr;
+    HINTERNET request = connect ? WinHttpOpenRequest(connect, L"GET", L"/repos/KimTaehan0822/ScreenRelay/releases/latest", nullptr,
+                                                     WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE)
+                                : nullptr;
+    if (request) {
+        WinHttpSetTimeouts(request, 10000, 10000, 10000, 10000);
+        DWORD status = 0, statusSize = sizeof(status);
+        if (WinHttpSendRequest(request, L"Accept: application/vnd.github+json\r\n", static_cast<DWORD>(-1L), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+            WinHttpReceiveResponse(request, nullptr) &&
+            WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize,
+                                WINHTTP_NO_HEADER_INDEX) &&
+            status == 200) {
+            std::string body;
+            char buffer[4096];
+            DWORD read = 0;
+            while (body.size() < 1024 * 1024 && WinHttpReadData(request, buffer, sizeof(buffer), &read) && read > 0) body.append(buffer, read);
+            tag = ParseTagName(body);
+        }
+        AppLog("update check status=%lu tag=%s", status, tag ? tag->c_str() : "-");
+    }
+    for (HINTERNET h : {request, connect, session})
+        if (h) WinHttpCloseHandle(h);
+    return tag;
+}
+
+void StartUpdateCheck() {
+    std::thread([] {
+        auto tag = FetchLatestTag();
+        if (tag && IsNewerVersion(*tag, OwnVersion()))
+            PostMessageW(g_main, WM_UPDATE_FOUND, 0, reinterpret_cast<LPARAM>(new std::wstring(tag->begin(), tag->end())));
+    }).detach();
+}
+
 void UpdateTray(DWORD message) {
     const bool connected = g_mirror.IsRunning();
     const uint32_t hz = g_mirror.OutputHz();
     const uint32_t fps[2] = {g_mirror.CaptureFps(), g_mirror.OutputFps()};
-    const auto tip = L"ScreenRelay · " + StatusText(fps[0], fps[1], connected);
+    auto tip = L"ScreenRelay · " + StatusText(fps[0], fps[1], connected);
+    if (!g_updateTag.empty()) tip += L" · 새 버전 " + g_updateTag;
     for (int i = 0; i < 2; ++i) {
         const auto color = ColorOf(StatusColor(fps[i], hz, connected));
         HICON icon = MakeNumberIcon(connected ? std::to_wstring(fps[i]) : L"--", color, i == 0);
@@ -172,7 +232,7 @@ void UpdateTray(DWORD message) {
         nid.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE | NIF_SHOWTIP;
         nid.uCallbackMessage = WM_TRAY;
         nid.hIcon = icon;
-        swprintf_s(nid.szTip, L"%s %s", i == 0 ? L"캡처 FPS ·" : L"출력 FPS ·", tip.c_str());
+        _snwprintf_s(nid.szTip, _TRUNCATE, L"%s %s", i == 0 ? L"캡처 FPS ·" : L"출력 FPS ·", tip.c_str());
         Shell_NotifyIconW(message, &nid);
         if (message == NIM_ADD) {
             nid.uVersion = NOTIFYICON_VERSION_4;
@@ -314,6 +374,12 @@ void ApplyLiveOptions() {
         SetStatus(L"설정을 저장하지 못했습니다. %APPDATA%\\ScreenRelay 폴더에 쓸 수 있는지 확인하세요.");
 }
 
+void RefreshUpdateButton() {
+    HWND button = GetDlgItem(g_settings, ID_UPDATE);
+    SetWindowTextW(button, (L"새 버전 " + g_updateTag + L" 받기").c_str());
+    ShowWindow(button, g_updateTag.empty() ? SW_HIDE : SW_SHOW);
+}
+
 void FillSettings() {
     g_displays = EnumerateDisplays();
     HWND source = GetDlgItem(g_settings, ID_SOURCE), output = GetDlgItem(g_settings, ID_OUTPUT);
@@ -343,6 +409,7 @@ void FillSettings() {
     CheckDlgButton(g_settings, ID_GPU_PRIORITY, g_config && g_config->gpuPriority ? BST_CHECKED : BST_UNCHECKED);
     RefreshOutputOptions();
     RefreshBrightness();
+    RefreshUpdateButton();
     SetStatus(g_config ? StatusText(g_mirror.CaptureFps(), g_mirror.OutputFps(), g_mirror.IsRunning())
                        : L"게임 모니터와 캡처보드 쪽 디스플레이를 고르고 적용을 누르세요.");
 }
@@ -452,6 +519,7 @@ void LayoutSettings(HWND hwnd) {
     const int button = Scale(hwnd, 96);
     place(ID_CLOSE, margin + width - button, button, Scale(hwnd, 30));
     place(ID_APPLY, margin + width - button * 2 - gap, button, Scale(hwnd, 30));
+    place(ID_UPDATE, margin, width - button * 2 - gap * 2, Scale(hwnd, 30));
     y += Scale(hwnd, 30) + margin;
     RECT r{0, 0, width + margin * 2, y};
     AdjustWindowRectExForDpi(&r, GetWindowLongW(hwnd, GWL_STYLE), FALSE, 0, GetDpiForWindow(hwnd));
@@ -482,6 +550,9 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpa
                                     L"ScreenRelay 실험적 기능", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)
                         CheckDlgButton(hwnd, ID_GPU_PRIORITY, BST_UNCHECKED);
                     ApplyLiveOptions();
+                    return 0;
+                case ID_UPDATE:
+                    ShellExecuteW(hwnd, L"open", kReleasePage, nullptr, nullptr, SW_SHOWNORMAL);
                     return 0;
                 case ID_APPLY:
                     if (g_confirmLeft > 0) FinishConfirm(true);
@@ -559,6 +630,7 @@ void OpenSettings() {
     Control(g_settings, L"STATIC", L"", 0, ID_STATUS);
     Control(g_settings, L"BUTTON", L"적용", BS_DEFPUSHBUTTON | WS_TABSTOP, ID_APPLY);
     Control(g_settings, L"BUTTON", L"닫기", BS_PUSHBUTTON | WS_TABSTOP, ID_CLOSE);
+    Control(g_settings, L"BUTTON", L"", BS_PUSHBUTTON | WS_TABSTOP, ID_UPDATE);
     LayoutSettings(g_settings);
     FillSettings();
     // 주 모니터 가운데에 연다
@@ -575,6 +647,10 @@ void OpenSettings() {
 
 void ShowMenu(HWND hwnd) {
     HMENU menu = CreatePopupMenu();
+    if (!g_updateTag.empty()) {
+        AppendMenuW(menu, MF_STRING, MENU_UPDATE, (L"새 버전 " + g_updateTag + L" 받기").c_str());
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    }
     AppendMenuW(menu, MF_STRING, MENU_SETTINGS, L"설정 열기");
     AppendMenuW(menu, MF_STRING | (IsAutostartEnabled() ? MF_CHECKED : 0), MENU_AUTOSTART, L"Windows 시작 시 자동 실행");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -592,7 +668,14 @@ LRESULT CALLBACK MainProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
         return 0;
     }
     switch (message) {
+        case WM_UPDATE_FOUND: {
+            std::unique_ptr<std::wstring> tag(reinterpret_cast<std::wstring*>(lparam));
+            g_updateTag = *tag;
+            if (g_settings) RefreshUpdateButton();
+            return 0;
+        }
         case WM_TIMER:
+            if (wparam == TIMER_UPDATE) StartUpdateCheck();
             if (wparam == TIMER_TICK) {
                 RecoverTick();
                 UpdateTray(NIM_MODIFY);
@@ -610,6 +693,7 @@ LRESULT CALLBACK MainProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
             return 0;
         case WM_COMMAND:
             switch (LOWORD(wparam)) {
+                case MENU_UPDATE: ShellExecuteW(hwnd, L"open", kReleasePage, nullptr, nullptr, SW_SHOWNORMAL); break;
                 case MENU_SETTINGS: OpenSettings(); break;
                 case MENU_AUTOSTART: SetAutostart(!IsAutostartEnabled()); break;
                 case MENU_EXIT: DestroyWindow(hwnd); break;
@@ -704,6 +788,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     WTSRegisterSessionNotification(g_main, NOTIFY_FOR_THIS_SESSION);
     UpdateTray(NIM_ADD);
     SetTimer(g_main, TIMER_TICK, 1000, nullptr);
+    StartUpdateCheck();
+    SetTimer(g_main, TIMER_UPDATE, 24 * 60 * 60 * 1000, nullptr);
     if (g_config) RecoverTick();
     else OpenSettings();  // 설정이 없거나 손상됐으면 설정 창부터 연다
 

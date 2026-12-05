@@ -131,7 +131,21 @@ static void TestSdrWhite() {
     assert(SdrWhiteNits(0) == 80.f);
 }
 
+static void TestUpdateCheck() {
+    assert(IsNewerVersion("v0.3.0", "0.2.0"));
+    assert(IsNewerVersion("v0.2.1", "0.2.0"));
+    assert(IsNewerVersion("v1.0", "0.9.9"));    // 빠진 자리는 0
+    assert(!IsNewerVersion("v0.2.0", "0.2.0"));
+    assert(!IsNewerVersion("v0.1.9", "0.2.0"));
+    assert(IsNewerVersion("v0.10.0", "0.9.0"));  // 글자가 아니라 자리별 숫자로 비교 (10 > 9)
+    assert(!IsNewerVersion("latest", "0.2.0"));  // 숫자로 시작하지 않으면 무시
+    assert(ParseTagName(R"({"url":"x","tag_name":"v0.3.0","name":"ScreenRelay v0.3.0"})") == "v0.3.0");
+    assert(ParseTagName(R"({"tag_name": "v1.2.3"})") == "v1.2.3");  // 콜론 뒤 공백
+    assert(!ParseTagName(R"({"message":"Not Found"})"));
+}
+
 int main() {
+    TestUpdateCheck();
     TestBrightness();
     TestToneMap();
     TestSdrWhite();
