@@ -284,7 +284,7 @@ void Mirror::Impl::RenderLoop(UINT width, UINT height, com_ptr<IDXGIAdapter1> ad
         WaitForSingleObjectEx(waitable.get(), 100, TRUE);  // 짧게 기다려 Stop 요청을 늦지 않게 본다
         // MPO가 꺼져 있으면 출력이 화면 합성(DWM)을 거치고, 위 신호가 게임 모니터 박자(예: 360Hz)로 온다.
         // 캡처보드 쪽 디스플레이의 갱신을 직접 기다려 그 주사율만큼만 그린다. 실패하면 위 신호만으로 간다
-        output->WaitForVBlank();
+        const bool paced = SUCCEEDED(output->WaitForVBlank());
         HRESULT hr;
         {
             std::lock_guard lock(ctxMutex);
@@ -319,7 +319,8 @@ void Mirror::Impl::RenderLoop(UINT width, UINT height, com_ptr<IDXGIAdapter1> ad
                     ctx->PSSetShaderResources(0, 1, none);
                 }
             }
-            hr = swapChain->Present(1, 0);
+            // 갱신 신호를 이미 기다렸으면 바로 넘긴다. Present(1)은 화면 합성 박자(360Hz)를 한 번 더 기다려 120장을 못 채웠다(84장)
+            hr = swapChain->Present(paced ? 0 : 1, 0);
         }
         if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
             AppLog("present failed hr=0x%08X", static_cast<unsigned>(hr));

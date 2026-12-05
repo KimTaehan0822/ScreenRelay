@@ -130,7 +130,7 @@ if ($pm) {
 # 게임 이름을 묻지 않았으면, 프레임을 가장 많이 낸 프로그램을 게임으로 보고 폴더 이름에 붙인다
 $csv = Join-Path $out 'presentmon.csv'
 if (-not $safeGame -and (Test-Path $csv)) {
-    $skip = 'dwm', 'obs64', 'spike', 'screenrelay', 'presentmon'
+    $skip = 'dwm', 'obs64', 'spike', 'screenrelay', 'presentmon', 'wallpaper', 'discord'  # 배경 화면·메신저도 프레임을 많이 낸다
     $top = Import-Csv $csv | Group-Object Application | Sort-Object Count -Descending |
            Where-Object { $name = [IO.Path]::GetFileNameWithoutExtension($_.Name).ToLower(); $name -and -not ($skip | Where-Object { $name.StartsWith($_) }) } |
            Select-Object -First 1
