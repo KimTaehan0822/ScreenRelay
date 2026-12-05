@@ -8,7 +8,7 @@ Windows の HDR をオンにするとディスプレイの「複製」モード�
 
 ## ダウンロード
 
-[最新リリース](https://github.com/KimTaehan0822/ScreenRelay/releases/latest) のページから `ScreenRelay-v<バージョン>.zip` をダウンロードして展開します。この文書と PDF 取扱説明書は **v0.2.0** に対応しています。中に入っているファイルは次のとおりです。
+[最新リリース](https://github.com/KimTaehan0822/ScreenRelay/releases/latest) のページから `ScreenRelay-v<バージョン>.zip` をダウンロードして展開します。この文書と PDF 取扱説明書は **v0.2.1** に対応しています。中に入っているファイルは次のとおりです。
 
 - `ScreenRelay.exe`: プログラム (インストール不要)
 - 取扱説明書 PDF (言語ごとに 1 つ)

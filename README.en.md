@@ -8,7 +8,7 @@ With Windows HDR on, the "Duplicate" display mode is not available, so the usual
 
 ## Download
 
-Get `ScreenRelay-v<version>.zip` from the [latest release](https://github.com/KimTaehan0822/ScreenRelay/releases/latest) page and unzip it. This document and the PDF manuals describe **v0.2.0**. The zip contains:
+Get `ScreenRelay-v<version>.zip` from the [latest release](https://github.com/KimTaehan0822/ScreenRelay/releases/latest) page and unzip it. This document and the PDF manuals describe **v0.2.1**. The zip contains:
 
 - `ScreenRelay.exe`: the program (no installation needed)
 - PDF manuals, one per language
