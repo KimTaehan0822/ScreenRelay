@@ -4,10 +4,22 @@ param(
     [string]$Label = '',
     [int]$Seconds = 0,  # 0이면 Ctrl+Shift+F12를 누를 때까지 잰다
     [string]$Game = '',
-    [switch]$NoAdmin  # 송출컴에서 스크립트만 시험할 때 쓴다
+    [switch]$NoAdmin,  # 송출컴에서 스크립트만 시험할 때 쓴다
+    [switch]$Auto      # measure-relay.bat: 메뉴와 게임 이름 묻기 없이 ScreenRelay를 바로 잰다
 )
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
+
+if ($Auto -and -not $Label) {
+    # GPU 우선순위를 켜고 끈 측정을 폴더 이름만 보고 구분할 수 있게 설정 파일에서 읽어 붙인다
+    $gpu = '0'
+    $config = Join-Path $env:APPDATA 'ScreenRelay\config.ini'
+    if (Test-Path $config) {
+        $line = Select-String -Path $config -Pattern '^gpupriority=(\d)' | Select-Object -First 1
+        if ($line) { $gpu = $line.Matches[0].Groups[1].Value }
+    }
+    $Label = "relay-gpu$gpu"
+}
 
 if (-not $Label) {
     # 배치 파일은 한국어를 깨뜨리므로 메뉴는 여기서 보여 준다
@@ -99,6 +111,21 @@ if ($pm) {
     # 세션을 멈추면 PresentMon이 남은 기록을 파일에 쓰고 스스로 끝난다
     Start-Process $presentMon.FullName -ArgumentList '--session_name ScreenRelayMeasure --terminate_existing_session' -WindowStyle Hidden -Wait
     if (-not $pm.WaitForExit(15000)) { $pm.Kill() }
+}
+
+# 게임 이름을 묻지 않았으면, 프레임을 가장 많이 낸 프로그램을 게임으로 보고 폴더 이름에 붙인다
+$csv = Join-Path $out 'presentmon.csv'
+if (-not $safeGame -and (Test-Path $csv)) {
+    $skip = 'dwm', 'obs64', 'spike', 'screenrelay', 'presentmon'
+    $top = Import-Csv $csv | Group-Object Application | Sort-Object Count -Descending |
+           Where-Object { $name = [IO.Path]::GetFileNameWithoutExtension($_.Name).ToLower(); $name -and -not ($skip | Where-Object { $name.StartsWith($_) }) } |
+           Select-Object -First 1
+    if ($top) {
+        $detected = [IO.Path]::GetFileNameWithoutExtension($top.Name) -replace '[^\w-]', ''
+        $renamed = Join-Path $here "measure-$Label-$detected-$stamp"
+        Rename-Item $out $renamed
+        $out = $renamed
+    }
 }
 
 # 프로그램이 실행 중이면 로그를 쓰고 있어서 Copy-Item이 실패하므로, 쓰기를 허용한 채로 읽는다
