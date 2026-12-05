@@ -34,6 +34,7 @@ struct Config {
     uint32_t refreshHz = 0;  // 60 또는 120
     uint32_t brightnessPct = 100;  // HDR 출력 밝기 50~200, 5 단위. 100은 Windows SDR 콘텐츠 밝기 그대로
     bool toneMap = false;          // HDR 하이라이트를 자르지 않고 부드럽게 눌러 넣기
+    bool gpuPriority = false;      // 실험적: 출력 디바이스의 GPU 스레드 우선순위를 최고(7)로
 };
 std::optional<Config> LoadConfig(const std::filesystem::path& path);
 bool SaveConfig(const std::filesystem::path& path, const Config& config);

@@ -120,6 +120,14 @@ struct Mirror::Impl {
     std::atomic<float> sdrWhiteNits{80};
     std::atomic<uint32_t> brightnessPct{100};
     std::atomic<bool> toneMap{false};
+    bool gpuPriority = false;  // UI 스레드에서만 바꾸고 쓴다 (Start, Stop과 같은 스레드)
+
+    // 실험적 기능. 2026-11-16 시험에서는 출력 1% Low가 오히려 나빠졌다(110 → 56). 그래서 기본은 꺼짐
+    void ApplyGpuPriority() {
+        if (!device) return;
+        const HRESULT hr = device.as<IDXGIDevice>()->SetGPUThreadPriority(gpuPriority ? 7 : 0);
+        AppLog("gpu priority %d hr=0x%08X", gpuPriority ? 7 : 0, static_cast<unsigned>(hr));
+    }
     float maxNits = 1000;  // 원본 모니터 최대 밝기. 톤 매핑에서 "가장 밝은 빛"으로 쓴다
     bool running = false;
     std::thread renderThread;
@@ -387,6 +395,7 @@ bool Mirror::Start(const DisplayInfo& source, const DisplayInfo& output) {
         D3D_FEATURE_LEVEL level{};
         winrt::check_hresult(D3D11CreateDevice(sourceAdapter.get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
                                                D3D11_SDK_VERSION, m.device.put(), &level, m.ctx.put()));
+        m.ApplyGpuPriority();
 
         static const bool registered = [] {
             WNDCLASSW windowClass{};
@@ -474,3 +483,7 @@ uint32_t Mirror::OutputHz() const { return impl_->outputHz; }
 void Mirror::SetSdrWhiteNits(float nits) { impl_->sdrWhiteNits = nits; }
 void Mirror::SetBrightness(uint32_t pct) { impl_->brightnessPct = pct; }
 void Mirror::SetToneMap(bool on) { impl_->toneMap = on; }
+void Mirror::SetGpuPriority(bool on) {
+    impl_->gpuPriority = on;
+    impl_->ApplyGpuPriority();  // 돌고 있으면 바로 적용, 아니면 다음 Start 때 적용
+}

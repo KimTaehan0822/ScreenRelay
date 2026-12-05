@@ -70,6 +70,14 @@ static void TestConfig() {
     assert(odd && odd->brightnessPct == 100);
     auto step = LoadConfig(WriteFile("step.ini", "source=a\noutput=b\nrefresh=60\nbrightness=103\n"));
     assert(step && step->brightnessPct == 100);  // 5% 단위만
+
+    Config gpu{L"a", L"b", 60, 100, false, true};
+    assert(SaveConfig(path, gpu));
+    auto gpuSaved = LoadConfig(path);
+    assert(gpuSaved && gpuSaved->gpuPriority);
+    assert(old && !old->gpuPriority);  // 예전 파일은 꺼짐
+    auto gpuBad = LoadConfig(WriteFile("gpubad.ini", "source=a\noutput=b\nrefresh=60\ngpupriority=2\n"));
+    assert(gpuBad && !gpuBad->gpuPriority);
 }
 
 static void TestBrightness() {

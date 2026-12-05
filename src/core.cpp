@@ -88,6 +88,8 @@ std::optional<Config> LoadConfig(const std::filesystem::path& path) {
             if (ec == std::errc() && end == value.data() + value.size() && pct >= 50 && pct <= 200 && pct % 5 == 0) config.brightnessPct = pct;
         } else if (key == "tonemap") {
             if (value == "0" || value == "1") config.toneMap = value == "1";
+        } else if (key == "gpupriority") {
+            if (value == "0" || value == "1") config.gpuPriority = value == "1";
         }
     }
     if (config.sourcePath.empty() || config.outputPath.empty() || !hasRefresh) return std::nullopt;
@@ -103,7 +105,7 @@ bool SaveConfig(const std::filesystem::path& path, const Config& config) {
     {
         std::ofstream file(temp, std::ios::binary | std::ios::trunc);
         file << "source=" << ToUtf8(config.sourcePath) << "\noutput=" << ToUtf8(config.outputPath) << "\nrefresh=" << config.refreshHz << "\nbrightness=" << config.brightnessPct
-             << "\ntonemap=" << (config.toneMap ? 1 : 0) << "\n";
+             << "\ntonemap=" << (config.toneMap ? 1 : 0) << "\ngpupriority=" << (config.gpuPriority ? 1 : 0) << "\n";
         if (!file.flush()) return false;
     }
     // 임시 파일을 통째로 바꿔서, 쓰는 도중 전원이 꺼져도 설정 파일이 깨지지 않게 한다

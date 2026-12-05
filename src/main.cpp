@@ -27,7 +27,8 @@ constexpr UINT TRAY_CAPTURE = 1, TRAY_OUTPUT = 2;
 constexpr UINT MENU_SETTINGS = 100, MENU_AUTOSTART = 101, MENU_EXIT = 102;
 constexpr int ID_SOURCE = 200, ID_OUTPUT = 201, ID_HZ60 = 202, ID_HZ120 = 203, ID_AUTOSTART = 204, ID_WARNING = 205, ID_STATUS = 206,
               ID_APPLY = 207, ID_CLOSE = 208, ID_LABEL_SOURCE = 209, ID_LABEL_OUTPUT = 210, ID_LABEL_HZ = 211,
-              ID_LABEL_BRIGHT = 212, ID_BRIGHT = 213, ID_BRIGHT_TEXT = 214, ID_TONEMAP = 215;
+              ID_LABEL_BRIGHT = 212, ID_BRIGHT = 213, ID_BRIGHT_TEXT = 214, ID_TONEMAP = 215,
+              ID_GPU_PRIORITY = 216, ID_GPU_WARNING = 217;
 constexpr int CONFIRM_SECONDS = 15;
 const wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 const wchar_t kRunValue[] = L"ScreenRelay";
@@ -280,6 +281,7 @@ void RefreshOutputOptions() {
 // 트랙바 한 칸 = 5%. 10~40칸이 50~200%다
 uint32_t SliderPct() { return static_cast<uint32_t>(SendDlgItemMessageW(g_settings, ID_BRIGHT, TBM_GETPOS, 0, 0)) * 5; }
 bool ToneMapChecked() { return IsDlgButtonChecked(g_settings, ID_TONEMAP) == BST_CHECKED; }
+bool GpuPriorityChecked() { return IsDlgButtonChecked(g_settings, ID_GPU_PRIORITY) == BST_CHECKED; }
 
 // 고른 게임 모니터의 SDR 흰색으로 니트를 보여 주고, HDR이 꺼져 있으면 밝기 설정을 막는다
 void RefreshBrightness() {
@@ -291,20 +293,23 @@ void RefreshBrightness() {
     for (int id : {ID_BRIGHT, ID_BRIGHT_TEXT, ID_TONEMAP}) EnableWindow(GetDlgItem(g_settings, id), hdr);
 }
 
-// 밝기와 톤 매핑은 화면 모드를 바꾸지 않아 위험이 없으므로 움직이는 즉시 출력에 넣고 저장한다
-void ApplyHdrOutput() {
+// 밝기, 톤 매핑, GPU 우선순위는 화면 모드를 바꾸지 않아 위험이 없으므로 바꾸는 즉시 출력에 넣고 저장한다
+void ApplyLiveOptions() {
     const uint32_t pct = SliderPct();
-    const bool toneMap = ToneMapChecked();
+    const bool toneMap = ToneMapChecked(), gpuPriority = GpuPriorityChecked();
     g_mirror.SetBrightness(pct);
     g_mirror.SetToneMap(toneMap);
+    g_mirror.SetGpuPriority(gpuPriority);
     RefreshBrightness();
     if (g_confirmLeft > 0) {  // 주사율 확인 중이면 유지할 설정에도 넣어야 유지 뒤에 되돌아가지 않는다
         g_pendingConfig.brightnessPct = pct;
         g_pendingConfig.toneMap = toneMap;
+        g_pendingConfig.gpuPriority = gpuPriority;
     }
     if (!g_config) return;
     g_config->brightnessPct = pct;
     g_config->toneMap = toneMap;
+    g_config->gpuPriority = gpuPriority;
     if (!SaveConfig(g_dataDir / L"config.ini", *g_config))
         SetStatus(L"설정을 저장하지 못했습니다. %APPDATA%\\ScreenRelay 폴더에 쓸 수 있는지 확인하세요.");
 }
@@ -335,6 +340,7 @@ void FillSettings() {
     CheckDlgButton(g_settings, ID_AUTOSTART, !g_config || IsAutostartEnabled() ? BST_CHECKED : BST_UNCHECKED);
     SendDlgItemMessageW(g_settings, ID_BRIGHT, TBM_SETPOS, TRUE, (g_config ? g_config->brightnessPct : 100) / 5);
     CheckDlgButton(g_settings, ID_TONEMAP, g_config && g_config->toneMap ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(g_settings, ID_GPU_PRIORITY, g_config && g_config->gpuPriority ? BST_CHECKED : BST_UNCHECKED);
     RefreshOutputOptions();
     RefreshBrightness();
     SetStatus(g_config ? StatusText(g_mirror.CaptureFps(), g_mirror.OutputFps(), g_mirror.IsRunning())
@@ -385,7 +391,7 @@ void ApplySettings() {
         SetStatus(L"이 디스플레이의 현재 해상도에서는 고른 주사율을 쓸 수 없습니다.");
         return;
     }
-    g_pendingConfig = {g_displays[s].devicePath, output.devicePath, hz, SliderPct(), ToneMapChecked()};
+    g_pendingConfig = {g_displays[s].devicePath, output.devicePath, hz, SliderPct(), ToneMapChecked(), GpuPriorityChecked()};
     g_previousMode = CurrentMode(output.gdiName);
     g_confirmGdi = output.gdiName;
     if (!g_previousMode || !NeedsReapply(*mode, *g_previousMode)) {
@@ -433,6 +439,10 @@ void LayoutSettings(HWND hwnd) {
     y += row + gap;
     place(ID_TONEMAP, margin, width, row);
     y += row + gap * 2;
+    place(ID_GPU_PRIORITY, margin, width, row);
+    y += row;
+    place(ID_GPU_WARNING, margin + Scale(hwnd, 20), width - Scale(hwnd, 20), row);
+    y += row + gap * 2;
     place(ID_AUTOSTART, margin, width, row);
     y += row + gap;
     place(ID_WARNING, margin, width, row * 2);
@@ -459,7 +469,19 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpa
                     if (HIWORD(wparam) == CBN_SELCHANGE) RefreshBrightness();
                     return 0;
                 case ID_TONEMAP:
-                    if (HIWORD(wparam) == BN_CLICKED) ApplyHdrOutput();
+                    if (HIWORD(wparam) == BN_CLICKED) ApplyLiveOptions();
+                    return 0;
+                case ID_GPU_PRIORITY:
+                    if (HIWORD(wparam) != BN_CLICKED) return 0;
+                    if (GpuPriorityChecked() &&
+                        MessageBoxW(hwnd,
+                                    L"GPU 우선순위 최고는 실험적인 기능입니다.\n\n"
+                                    L"시험에서는 오히려 출력 프레임이 떨어졌습니다(가장 느린 1% 구간 110 → 56). "
+                                    L"그래픽카드 사용률이 100%일 때만 도움이 될 수 있습니다.\n\n"
+                                    L"켠 뒤 끊김이 늘면 바로 끄세요. 켤까요?",
+                                    L"ScreenRelay 실험적 기능", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)
+                        CheckDlgButton(hwnd, ID_GPU_PRIORITY, BST_UNCHECKED);
+                    ApplyLiveOptions();
                     return 0;
                 case ID_APPLY:
                     if (g_confirmLeft > 0) FinishConfirm(true);
@@ -472,7 +494,7 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpa
             }
             break;
         case WM_HSCROLL:
-            if (reinterpret_cast<HWND>(lparam) == GetDlgItem(hwnd, ID_BRIGHT)) ApplyHdrOutput();
+            if (reinterpret_cast<HWND>(lparam) == GetDlgItem(hwnd, ID_BRIGHT)) ApplyLiveOptions();
             return 0;
         case WM_TIMER:
             if (wparam == TIMER_CONFIRM) {
@@ -530,6 +552,8 @@ void OpenSettings() {
     SendMessageW(slider, TBM_SETPAGESIZE, 0, 2);
     Control(g_settings, L"STATIC", L"", 0, ID_BRIGHT_TEXT);
     Control(g_settings, L"BUTTON", L"하이라이트 부드럽게 (톤 매핑)", BS_AUTOCHECKBOX | WS_TABSTOP, ID_TONEMAP);
+    Control(g_settings, L"BUTTON", L"GPU 우선순위 최고 (실험적)", BS_AUTOCHECKBOX | WS_TABSTOP, ID_GPU_PRIORITY);
+    Control(g_settings, L"STATIC", L"⚠ 오히려 출력 프레임이 떨어질 수 있습니다. 끊김이 늘면 끄세요.", 0, ID_GPU_WARNING);
     Control(g_settings, L"BUTTON", L"Windows 시작 시 자동 실행", BS_AUTOCHECKBOX | WS_TABSTOP | WS_GROUP, ID_AUTOSTART);
     Control(g_settings, L"STATIC", L"", 0, ID_WARNING);
     Control(g_settings, L"STATIC", L"", 0, ID_STATUS);
@@ -665,6 +689,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     if (g_config) {  // Mirror는 다시 시작해도 이 값을 유지한다
         g_mirror.SetBrightness(g_config->brightnessPct);
         g_mirror.SetToneMap(g_config->toneMap);
+        g_mirror.SetGpuPriority(g_config->gpuPriority);
     }
     INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_BAR_CLASSES};
     InitCommonControlsEx(&controls);  // 설정 창의 밝기 트랙바
