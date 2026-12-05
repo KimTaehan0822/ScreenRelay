@@ -139,7 +139,7 @@ struct Mirror::Impl {
 
     void StoreFrame(ID3D11Texture2D* frame, uint64_t gen);
     void StartCapture(HMONITOR monitor);
-    void RenderLoop(UINT width, UINT height, com_ptr<IDXGIAdapter1> adapter);
+    void RenderLoop(UINT width, UINT height, com_ptr<IDXGIAdapter1> adapter, com_ptr<IDXGIOutput> output);
 };
 
 void Mirror::Impl::StoreFrame(ID3D11Texture2D* frame, uint64_t gen) {
@@ -227,7 +227,7 @@ void Mirror::Impl::StartCapture(HMONITOR monitor) {
     session.StartCapture();
 }
 
-void Mirror::Impl::RenderLoop(UINT width, UINT height, com_ptr<IDXGIAdapter1> adapter) {
+void Mirror::Impl::RenderLoop(UINT width, UINT height, com_ptr<IDXGIAdapter1> adapter, com_ptr<IDXGIOutput> output) {
     com_ptr<IDXGIFactory2> factory;
     winrt::check_hresult(adapter->GetParent(IID_PPV_ARGS(factory.put())));
     DXGI_SWAP_CHAIN_DESC1 desc{};
@@ -282,6 +282,9 @@ void Mirror::Impl::RenderLoop(UINT width, UINT height, com_ptr<IDXGIAdapter1> ad
 
     while (!stopping) {
         WaitForSingleObjectEx(waitable.get(), 100, TRUE);  // 짧게 기다려 Stop 요청을 늦지 않게 본다
+        // MPO가 꺼져 있으면 출력이 화면 합성(DWM)을 거치고, 위 신호가 게임 모니터 박자(예: 360Hz)로 온다.
+        // 캡처보드 쪽 디스플레이의 갱신을 직접 기다려 그 주사율만큼만 그린다. 실패하면 위 신호만으로 간다
+        output->WaitForVBlank();
         HRESULT hr;
         {
             std::lock_guard lock(ctxMutex);
@@ -415,9 +418,9 @@ bool Mirror::Start(const DisplayInfo& source, const DisplayInfo& output) {
         ShowWindow(m.hwnd, SW_SHOWNOACTIVATE);
 
         m.StartCapture(sourceDesc.Monitor);
-        m.renderThread = std::thread([&m, width, height, outputAdapter] {
+        m.renderThread = std::thread([&m, width, height, outputAdapter, outputOutput] {
             try {
-                m.RenderLoop(width, height, outputAdapter);
+                m.RenderLoop(width, height, outputAdapter, outputOutput);
             } catch (const winrt::hresult_error& error) {
                 AppLog("output failed hr=0x%08X", static_cast<unsigned>(error.code().value));
                 m.lost = true;

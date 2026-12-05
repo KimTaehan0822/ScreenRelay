@@ -28,7 +28,11 @@ if ($Auto -and -not $Label) {
         $line = Select-String -Path $config -Pattern '^gpupriority=(\d)' | Select-Object -First 1
         if ($line) { $gpu = $line.Matches[0].Groups[1].Value }
     }
-    $Label = "relay-gpu$gpu"
+    # 실행 중인 ScreenRelay의 버전도 붙여서, 버전을 바꿔 가며 잰 결과를 폴더 이름으로 구분한다
+    $ver = 'unknown'
+    $proc = Get-Process ScreenRelay -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($proc -and $proc.Path) { $ver = (Get-Item $proc.Path).VersionInfo.FileVersion }
+    $Label = "relay-v$ver-gpu$gpu"
 }
 
 if (-not $Label) {
