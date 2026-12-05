@@ -7,7 +7,7 @@
 </head>
 <body>
 <h1>ScreenRelay Manual</h1>
-<p>v0.2.1 · <time datetime="2026-12-05">2026-12-05</time></p>
+<p>v0.2.4 · <time datetime="2026-12-05">2026-12-05</time></p>
 <p>ScreenRelay is a Windows screen mirroring program that sends your game monitor's picture to the display that feeds your capture card. Use it instead of the OBS projector in a two-PC streaming setup. HDR pictures are converted to SDR the same way as OBS's <strong>Force SDR</strong> option.</p>
 <p>Made by <strong>Kimtan2</strong></p>
 
@@ -60,7 +60,7 @@
 <tr><td>출력 주사율 (output refresh rate)</td><td>60Hz or 120Hz. A rate the capture card display can't use at its current resolution is greyed out.</td></tr>
 <tr><td>HDR 출력 밝기 (HDR output brightness)</td><td>Only available when HDR is on for the game monitor. Leave it at 100% at first and adjust later if needed (see "When the HDR picture is too dark or too bright").</td></tr>
 <tr><td>하이라이트 부드럽게 (톤 매핑) (soften highlights)</td><td>Leave it off at first. Turn it on when bright areas of HDR games blow out.</td></tr>
-<tr><td>GPU 우선순위 최고 (실험적) (highest GPU priority, experimental)</td><td>Leave it off at first. When checked, the graphics card handles ScreenRelay's output work first. In testing it actually lowered the output frame rate (slowest 1%: 110 → 56), so try it only when stutter is bad with the graphics card at 100%, and turn it off right away if stutter increases. A warning dialog appears when you turn it on.</td></tr>
+<tr><td>GPU 우선순위 최고 (실험적) (highest GPU priority, experimental)</td><td>Leave it off at first. When checked, the graphics card handles ScreenRelay's output work first. In testing it actually made performance worse, so try it only when stutter is bad with the graphics card at 100%, and turn it off right away if stutter increases. A warning dialog appears when you turn it on.</td></tr>
 <tr><td>Windows 시작 시 자동 실행 (start with Windows)</td><td>When checked, ScreenRelay starts when you sign in to Windows.</td></tr>
 </tbody></table>
 <ol start="3">
@@ -140,6 +140,7 @@
 <section><h2>Troubleshooting</h2>
 <table><thead><tr><th>Problem</th><th>What to check</th></tr></thead><tbody>
 <tr><td>Nothing appears on the capture card display</td><td>Check that the displays are in Extend mode and that both are connected to the same graphics card. A red <code>--</code> icon means ScreenRelay is waiting for a display.</td></tr>
+<tr><td>MPO is turned off (for example through the registry because Chrome or YouTube froze)</td><td>The output then goes through Windows composition and performance can suffer. We recommend keeping MPO on and setting only its minimum frame rate to 0: create the DWORD value <code>OverlayMinFPS</code> = <code>0</code> under <code>HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\Dwm</code>, delete the value that turns MPO off (<code>DisableOverlays</code> under <code>GraphicsDrivers</code>), and restart.</td></tr>
 <tr><td>The output icon is often orange</td><td>The game may be using almost 100% of the graphics card. Lower the game's FPS limit or graphics settings a little. If <strong>GPU 우선순위 최고 (실험적)</strong> (highest GPU priority) is on, turn it off first.</td></tr>
 <tr><td>The RivaTuner FPS overlay shows on the capture card picture</td><td>It normally doesn't attach. If you turned on <code>ForceHooking</code> in RivaTuner yourself, turn it off.</td></tr>
 <tr><td>The picture freezes after sleep, lock, or a resolution change</td><td>ScreenRelay reconnects by itself within a few seconds. If it stays frozen, choose <strong>종료</strong> (Exit) in the tray menu and start it again.</td></tr>

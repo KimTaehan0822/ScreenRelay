@@ -544,7 +544,7 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpa
                     if (GpuPriorityChecked() &&
                         MessageBoxW(hwnd,
                                     L"GPU 우선순위 최고는 실험적인 기능입니다.\n\n"
-                                    L"시험에서는 오히려 출력 프레임이 떨어졌습니다(가장 느린 1% 구간 110 → 56). "
+                                    L"시험했을 때 오히려 성능이 떨어졌습니다. "
                                     L"그래픽카드 사용률이 100%일 때만 도움이 될 수 있습니다.\n\n"
                                     L"켠 뒤 끊김이 늘면 바로 끄세요. 켤까요?",
                                     L"ScreenRelay 실험적 기능", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)

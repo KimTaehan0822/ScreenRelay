@@ -8,7 +8,7 @@ With Windows HDR on, the "Duplicate" display mode is not available, so the usual
 
 ## Download
 
-Get `ScreenRelay-v<version>.zip` from the [latest release](https://github.com/KimTaehan0822/ScreenRelay/releases/latest) page and unzip it. This document and the PDF manuals describe **v0.2.1**. The zip contains:
+Get `ScreenRelay-v<version>.zip` from the [latest release](https://github.com/KimTaehan0822/ScreenRelay/releases/latest) page and unzip it. This document and the PDF manuals describe **v0.2.4**. The zip contains:
 
 - `ScreenRelay.exe`: the program (no installation needed)
 - PDF manuals, one per language
@@ -87,7 +87,8 @@ Windows 11 puts new icons in the hidden area (^). To keep them visible, turn on 
 - **Capture card display:** ScreenRelay covers this display with a full-screen window, so don't keep other windows there. It's best to keep HDR off on the capture card display.
 - **Automatic recovery:** ScreenRelay reconnects by itself after sleep, screen lock, resolution changes, a disconnected capture card, or a graphics driver restart.
 - **RivaTuner (RTSS):** The RivaTuner FPS overlay does not attach to ScreenRelay's output. It may still attach if you turn on `ForceHooking` in RivaTuner yourself.
-- **GPU 우선순위 최고 (실험적) (highest GPU priority, experimental):** when checked, the graphics card handles ScreenRelay's output work first. A warning dialog appears when you turn it on. In testing it actually lowered the output frame rate (slowest 1%: 110 → 56). It may help only when the graphics card is at 100%, so turn it off if stutter increases. It applies and saves immediately.
+- **GPU 우선순위 최고 (실험적) (highest GPU priority, experimental):** when checked, the graphics card handles ScreenRelay's output work first. A warning dialog appears when you turn it on. In testing it actually made performance worse. It may help only when the graphics card is at 100%, so turn it off if stutter increases. It applies and saves immediately.
+- **When MPO is off:** if Windows MPO (multiplane overlay) is turned off, for example through the registry, the output goes through Windows composition and performance can suffer. If you turned MPO off because Chrome or YouTube froze, we recommend keeping MPO on and setting only its **minimum frame rate to 0**: create the DWORD value `OverlayMinFPS` = `0` under `HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\Dwm`, delete the value that turns MPO off (`DisableOverlays` under `HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\GraphicsDrivers`), and restart. Edit the registry with care.
 - **When the graphics card is at 100%:** If a game uses the whole graphics card, the output can stutter now and then. Lowering the game's FPS limit or graphics settings a little helps.
 - **New-version notice:** once a day ScreenRelay checks GitHub for a new release. When there is one, "새 버전 ○ 받기" (get new version) appears at the top of the tray menu, in the icon tooltip, and in the settings window; it opens the release page. Nothing pops up over the game. Without internet, mirroring is not affected.
 - **Settings and logs:** They are in `%APPDATA%\ScreenRelay`. `config.ini` holds the settings, and `stats.log` records capture and output speed every minute. `stats.log` is deleted on the next start once it is larger than 1MB.
