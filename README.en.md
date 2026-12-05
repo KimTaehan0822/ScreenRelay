@@ -37,6 +37,7 @@ The settings window and the tray menu are in Korean only for now. Use this table
 | HDR 출력 밝기 | HDR output brightness |
 | 하이라이트 부드럽게 (톤 매핑) | Soften highlights (tone mapping) |
 | 기준 흰색 ○니트 | Reference white ○ nits |
+| GPU 우선순위 최고 (실험적) | Highest GPU priority (experimental) |
 | Windows 시작 시 자동 실행 | Start with Windows |
 | 적용 / 닫기 | Apply / Close |
 | 유지 / 되돌리기 | Keep / Revert |
@@ -52,6 +53,7 @@ The settings window and the tray menu are in Korean only for now. Use this table
    - **출력 주사율** (output refresh rate): 60Hz or 120Hz. A rate the capture card display can't use at its current resolution is greyed out.
    - **HDR 출력 밝기** (HDR output brightness): only available when HDR is on for the game monitor. See "Good to know" below.
    - **하이라이트 부드럽게 (톤 매핑)** (soften highlights)
+   - **GPU 우선순위 최고 (실험적)** (highest GPU priority, experimental): off by default. See "Good to know" below.
    - **Windows 시작 시 자동 실행** (start with Windows)
 3. If the refresh rate changes, press **유지** (Keep) within 15 seconds. Otherwise the previous rate comes back. This protects you if the capture card display goes blank.
 4. From then on, ScreenRelay starts when you sign in to Windows and sends the picture with the saved settings. The settings window does not open again.
@@ -84,6 +86,7 @@ Windows 11 puts new icons in the hidden area (^). To keep them visible, turn on 
 - **Capture card display:** ScreenRelay covers this display with a full-screen window, so don't keep other windows there. It's best to keep HDR off on the capture card display.
 - **Automatic recovery:** ScreenRelay reconnects by itself after sleep, screen lock, resolution changes, a disconnected capture card, or a graphics driver restart.
 - **RivaTuner (RTSS):** The RivaTuner FPS overlay does not attach to ScreenRelay's output. It may still attach if you turn on `ForceHooking` in RivaTuner yourself.
+- **GPU 우선순위 최고 (실험적) (highest GPU priority, experimental):** when checked, the graphics card handles ScreenRelay's output work first. A warning dialog appears when you turn it on. In testing it actually lowered the output frame rate (slowest 1%: 110 → 56). It may help only when the graphics card is at 100%, so turn it off if stutter increases. It applies and saves immediately.
 - **When the graphics card is at 100%:** If a game uses the whole graphics card, the output can stutter now and then. Lowering the game's FPS limit or graphics settings a little helps.
 - **Settings and logs:** They are in `%APPDATA%\ScreenRelay`. `config.ini` holds the settings, and `stats.log` records capture and output speed every minute. `stats.log` is deleted on the next start once it is larger than 1MB.
 
