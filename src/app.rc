@@ -6,8 +6,8 @@
 
 // 파일 속성 → 자세히에 보이는 버전. 배포할 때 네 곳의 숫자를 함께 바꾼다
 1 VERSIONINFO
-FILEVERSION 0,2,3,0
-PRODUCTVERSION 0,2,3,0
+FILEVERSION 0,2,4,0
+PRODUCTVERSION 0,2,4,0
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -17,11 +17,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "Kimtan2"
             VALUE "FileDescription", "ScreenRelay"
-            VALUE "FileVersion", "0.2.3"
+            VALUE "FileVersion", "0.2.4"
             VALUE "LegalCopyright", "Copyright (c) 2026 KimTaehan0822 (Kimtan2). MIT License."
             VALUE "OriginalFilename", "ScreenRelay.exe"
             VALUE "ProductName", "ScreenRelay"
-            VALUE "ProductVersion", "0.2.3"
+            VALUE "ProductVersion", "0.2.4"
         END
     END
     BLOCK "VarFileInfo"

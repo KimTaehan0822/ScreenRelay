@@ -281,10 +281,12 @@ void Mirror::Impl::RenderLoop(UINT width, UINT height, com_ptr<IDXGIAdapter1> ad
     ULONGLONG nextSecond = GetTickCount64() + 1000, nextMinute = GetTickCount64() + 60'000;
 
     while (!stopping) {
-        WaitForSingleObjectEx(waitable.get(), 100, TRUE);  // 짧게 기다려 Stop 요청을 늦지 않게 본다
-        // MPO가 꺼져 있으면 출력이 화면 합성(DWM)을 거치고, 위 신호가 게임 모니터 박자(예: 360Hz)로 온다.
-        // 캡처보드 쪽 디스플레이의 갱신을 직접 기다려 그 주사율만큼만 그린다. 실패하면 위 신호만으로 간다
+        // 캡처보드 쪽 디스플레이의 갱신 신호 하나에만 맞춰 그린다.
+        // - MPO가 꺼져 있으면 프레임 대기 신호가 게임 모니터 박자(예: 360Hz)로 와서, 그것만 따르면 대부분 버려졌다(v0.2.1).
+        // - 두 신호를 다 기다리면 MPO가 켜져 있을 때 둘이 같은 순간에 와서 갱신을 하나씩 건너뛰었다(v0.2.3, 60Hz).
         const bool paced = SUCCEEDED(output->WaitForVBlank());
+        // 갱신 신호를 못 쓰면 프레임 대기 신호로 간다. 쓰면 쌓인 신호만 비운다
+        WaitForSingleObjectEx(waitable.get(), paced ? 0 : 100, TRUE);
         HRESULT hr;
         {
             std::lock_guard lock(ctxMutex);
