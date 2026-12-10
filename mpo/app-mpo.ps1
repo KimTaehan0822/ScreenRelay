@@ -110,7 +110,7 @@ $dirs = @(
     [Environment]::GetFolderPath('Desktop'),
     "$env:PUBLIC\Desktop"
 ) | Where-Object { Test-Path $_ }
-foreach ($file in Get-ChildItem $dirs -Filter *.lnk -Recurse -ErrorAction SilentlyContinue) {
+foreach ($file in Get-ChildItem $dirs -Filter *.lnk -Recurse -Force -ErrorAction SilentlyContinue) {
     try { $lnk = $shell.CreateShortcut($file.FullName) } catch { continue }
     if (-not $lnk.TargetPath) { continue }
     $new = Edit-Arguments $lnk.TargetPath $lnk.Arguments
