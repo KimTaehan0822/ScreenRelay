@@ -101,6 +101,7 @@ $changed = 0
 function Report([string]$what) { Write-Host "$prefix$what"; $script:changed++ }
 
 # 1. 바로가기 (작업 표시줄 고정, 시작 메뉴, 시작프로그램 폴더, 바탕화면)
+Write-Host '스크립트 버전: 2026-12-11 (작업 표시줄 고정 아이콘 포함)'
 Write-Host '== 바로가기'
 $shell = New-Object -ComObject WScript.Shell
 $dirs = @(
