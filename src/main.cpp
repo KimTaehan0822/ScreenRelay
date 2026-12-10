@@ -32,7 +32,8 @@ constexpr UINT MENU_SETTINGS = 100, MENU_AUTOSTART = 101, MENU_EXIT = 102, MENU_
 constexpr int ID_SOURCE = 200, ID_OUTPUT = 201, ID_HZ60 = 202, ID_HZ120 = 203, ID_AUTOSTART = 204, ID_WARNING = 205, ID_STATUS = 206,
               ID_APPLY = 207, ID_CLOSE = 208, ID_LABEL_SOURCE = 209, ID_LABEL_OUTPUT = 210, ID_LABEL_HZ = 211,
               ID_LABEL_BRIGHT = 212, ID_BRIGHT = 213, ID_BRIGHT_TEXT = 214, ID_TONEMAP = 215,
-              ID_GPU_PRIORITY = 216, ID_GPU_WARNING = 217, ID_UPDATE = 218;
+              ID_GPU_PRIORITY = 216, ID_GPU_WARNING = 217, ID_UPDATE = 218, ID_MPO = 219,
+              ID_MPO_LINK = 220, ID_MPO_HELP = 221, ID_SEPARATOR = 222;
 constexpr int CONFIRM_SECONDS = 15;
 const wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 const wchar_t kRunValue[] = L"ScreenRelay";
@@ -54,6 +55,13 @@ std::optional<DisplayMode> g_previousMode;
 std::wstring g_confirmGdi;
 Config g_pendingConfig;
 HFONT g_font = nullptr;
+bool g_mpoHelpOpen = false;  // MPO 설명은 길어서 평소에는 접어 둔다
+const wchar_t kMpoHelp[] =
+    L"MPO(멀티플레인 오버레이)는 그래픽카드가 여러 화면을 겹쳐서 바로 내보내는 Windows 기능입니다. "
+    L"켜져 있으면 ScreenRelay 출력이 Windows 화면 합성을 거치지 않아 가장 매끄럽습니다.\n\n"
+    L"크롬·유튜브 화면 멈춤 때문에 레지스트리로 MPO를 끄면 출력이 화면 합성을 거치면서 일부 프레임이 버려질 수 있습니다.\n\n"
+    L"레지스트리를 바꾼 뒤에는 재부팅해야 실제 상태가 바뀝니다. 겹칠 수 있는 화면 수가 2 이상이면 켜진 것이고, "
+    L"1이면 꺼졌거나 그 모니터가 지원하지 않는 것입니다.";
 
 void PrintDisplays() {
     // 창 프로그램이라 콘솔이 없다. 출력이 파일·파이프로 넘어왔으면 그대로 쓰고, 아니면 부모 콘솔에 붙는다
@@ -374,6 +382,19 @@ void ApplyLiveOptions() {
         SetStatus(L"설정을 저장하지 못했습니다. %APPDATA%\\ScreenRelay 폴더에 쓸 수 있는지 확인하세요.");
 }
 
+// MPO는 레지스트리를 바꿔도 재부팅해야 바뀌므로 실제로 겹칠 수 있는 화면 수와 레지스트리를 같이 보여 준다
+void RefreshMpo() {
+    auto planes = [](int id) {
+        const int i = SelectedIndex(id);
+        return i >= 0 && i < static_cast<int>(g_displays.size()) ? MpoMaxPlanes(g_displays[i].gdiName) : std::nullopt;
+    };
+    SetDlgItemTextW(g_settings, ID_MPO, MpoText(planes(ID_SOURCE), planes(ID_OUTPUT), MpoDisabledInRegistry(), MpoMinFpsInRegistry()).c_str());
+}
+
+void RefreshMpoLink() {
+    SetDlgItemTextW(g_settings, ID_MPO_LINK, g_mpoHelpOpen ? L"<a>MPO 설명 접기</a>" : L"<a>MPO가 뭔가요? (설명 보기)</a>");
+}
+
 void RefreshUpdateButton() {
     HWND button = GetDlgItem(g_settings, ID_UPDATE);
     SetWindowTextW(button, (L"새 버전 " + g_updateTag + L" 받기").c_str());
@@ -409,6 +430,7 @@ void FillSettings() {
     CheckDlgButton(g_settings, ID_GPU_PRIORITY, g_config && g_config->gpuPriority ? BST_CHECKED : BST_UNCHECKED);
     RefreshOutputOptions();
     RefreshBrightness();
+    RefreshMpo();
     RefreshUpdateButton();
     SetStatus(g_config ? StatusText(g_mirror.CaptureFps(), g_mirror.OutputFps(), g_mirror.IsRunning())
                        : L"게임 모니터와 캡처보드 쪽 디스플레이를 고르고 적용을 누르세요.");
@@ -514,8 +536,27 @@ void LayoutSettings(HWND hwnd) {
     y += row + gap;
     place(ID_WARNING, margin, width, row * 2);
     y += row * 2;
+    place(ID_SEPARATOR, margin, width, 2);
+    y += gap * 2;
     place(ID_STATUS, margin, width, row * 2);
-    y += row * 2 + gap;
+    y += row * 2;
+    place(ID_MPO, margin, width, row * 2);
+    y += row * 2;
+    place(ID_MPO_LINK, margin, width, row);
+    y += row;
+    HWND help = GetDlgItem(hwnd, ID_MPO_HELP);
+    ShowWindow(help, g_mpoHelpOpen ? SW_SHOW : SW_HIDE);
+    if (g_mpoHelpOpen) {  // 글 길이에 맞춰 높이를 잰다
+        RECT text{0, 0, width, 0};
+        HDC dc = GetDC(hwnd);
+        HGDIOBJ old = SelectObject(dc, g_font);
+        DrawTextW(dc, kMpoHelp, -1, &text, DT_CALCRECT | DT_WORDBREAK);
+        SelectObject(dc, old);
+        ReleaseDC(hwnd, dc);
+        place(ID_MPO_HELP, margin, width, text.bottom);
+        y += text.bottom + gap * 2;
+    }
+    y += gap * 2;
     const int button = Scale(hwnd, 96);
     place(ID_CLOSE, margin + width - button, button, Scale(hwnd, 30));
     place(ID_APPLY, margin + width - button * 2 - gap, button, Scale(hwnd, 30));
@@ -531,10 +572,10 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpa
         case WM_COMMAND:
             switch (LOWORD(wparam)) {
                 case ID_OUTPUT:
-                    if (HIWORD(wparam) == CBN_SELCHANGE) RefreshOutputOptions();
+                    if (HIWORD(wparam) == CBN_SELCHANGE) RefreshOutputOptions(), RefreshMpo();
                     return 0;
                 case ID_SOURCE:
-                    if (HIWORD(wparam) == CBN_SELCHANGE) RefreshBrightness();
+                    if (HIWORD(wparam) == CBN_SELCHANGE) RefreshBrightness(), RefreshMpo();
                     return 0;
                 case ID_TONEMAP:
                     if (HIWORD(wparam) == BN_CLICKED) ApplyLiveOptions();
@@ -564,6 +605,16 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpa
                     return 0;
             }
             break;
+        case WM_NOTIFY: {
+            const auto* hdr = reinterpret_cast<const NMHDR*>(lparam);
+            if (hdr->idFrom == ID_MPO_LINK && (hdr->code == NM_CLICK || hdr->code == NM_RETURN)) {
+                g_mpoHelpOpen = !g_mpoHelpOpen;
+                RefreshMpoLink();
+                LayoutSettings(hwnd);
+                RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+            }
+            return 0;
+        }
         case WM_HSCROLL:
             if (reinterpret_cast<HWND>(lparam) == GetDlgItem(hwnd, ID_BRIGHT)) ApplyLiveOptions();
             return 0;
@@ -627,7 +678,13 @@ void OpenSettings() {
     Control(g_settings, L"STATIC", L"⚠ 오히려 출력 프레임이 떨어질 수 있습니다. 끊김이 늘면 끄세요.", 0, ID_GPU_WARNING);
     Control(g_settings, L"BUTTON", L"Windows 시작 시 자동 실행", BS_AUTOCHECKBOX | WS_TABSTOP | WS_GROUP, ID_AUTOSTART);
     Control(g_settings, L"STATIC", L"", 0, ID_WARNING);
+    Control(g_settings, L"STATIC", L"", SS_ETCHEDHORZ, ID_SEPARATOR);
     Control(g_settings, L"STATIC", L"", 0, ID_STATUS);
+    Control(g_settings, L"STATIC", L"", 0, ID_MPO);
+    Control(g_settings, WC_LINK, L"", WS_TABSTOP, ID_MPO_LINK);
+    Control(g_settings, L"STATIC", kMpoHelp, 0, ID_MPO_HELP);
+    g_mpoHelpOpen = false;
+    RefreshMpoLink();
     Control(g_settings, L"BUTTON", L"적용", BS_DEFPUSHBUTTON | WS_TABSTOP, ID_APPLY);
     Control(g_settings, L"BUTTON", L"닫기", BS_PUSHBUTTON | WS_TABSTOP, ID_CLOSE);
     Control(g_settings, L"BUTTON", L"", BS_PUSHBUTTON | WS_TABSTOP, ID_UPDATE);
@@ -775,8 +832,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
         g_mirror.SetToneMap(g_config->toneMap);
         g_mirror.SetGpuPriority(g_config->gpuPriority);
     }
-    INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_BAR_CLASSES};
-    InitCommonControlsEx(&controls);  // 설정 창의 밝기 트랙바
+    INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_BAR_CLASSES | ICC_LINK_CLASS};
+    InitCommonControlsEx(&controls);  // 설정 창의 밝기 트랙바와 MPO 설명 링크
 
     WNDCLASSW wc{};
     wc.lpfnWndProc = MainProc;

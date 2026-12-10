@@ -144,7 +144,21 @@ static void TestUpdateCheck() {
     assert(!ParseTagName(R"({"message":"Not Found"})"));
 }
 
+static void TestMpoText() {
+    // 겹칠 수 있는 화면이 2개 이상인 디스플레이가 하나라도 있으면 MPO가 켜진 것이다
+    assert(MpoText(4, 1, false, std::nullopt) ==
+           L"MPO: 켜짐 (겹칠 수 있는 화면 수: 게임 모니터 4, 캡처보드 쪽 1)\n레지스트리: MPO 끄기 없음, 최소 프레임 값 없음");
+    assert(MpoText(1, 1, true, 0) ==
+           L"MPO: 꺼짐 (겹칠 수 있는 화면 수: 게임 모니터 1, 캡처보드 쪽 1)\n레지스트리: MPO 끄기 있음, 최소 프레임 0");
+    // 레지스트리로 껐는데 아직 켜져 있으면 재부팅 전이다
+    assert(MpoText(4, 2, true, std::nullopt) ==
+           L"MPO: 켜짐 (겹칠 수 있는 화면 수: 게임 모니터 4, 캡처보드 쪽 2)\n레지스트리: MPO 끄기 있음 (재부팅해야 꺼집니다), 최소 프레임 값 없음");
+    assert(MpoText(std::nullopt, 1, false, 30) ==
+           L"MPO: 알 수 없음 (겹칠 수 있는 화면 수: 게임 모니터 ?, 캡처보드 쪽 1)\n레지스트리: MPO 끄기 없음, 최소 프레임 30");
+}
+
 int main() {
+    TestMpoText();
     TestUpdateCheck();
     TestBrightness();
     TestToneMap();

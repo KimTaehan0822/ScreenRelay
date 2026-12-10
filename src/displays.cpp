@@ -1,5 +1,8 @@
 #include "displays.h"
 
+#include <winternl.h>  // d3dkmthk.h가 NTSTATUS를 쓴다
+#include <d3dkmthk.h>
+
 std::vector<DisplayInfo> EnumerateDisplays() {
     std::vector<DisplayInfo> displays;
     UINT32 pathCount = 0, modeCount = 0;
@@ -67,3 +70,28 @@ bool ApplyMode(const std::wstring& gdiName, const DisplayMode& mode) {
     dm.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY;
     return ChangeDisplaySettingsExW(gdiName.c_str(), &dm, nullptr, CDS_UPDATEREGISTRY, nullptr) == DISP_CHANGE_SUCCESSFUL;
 }
+
+std::optional<uint32_t> MpoMaxPlanes(const std::wstring& gdiName) {
+    D3DKMT_OPENADAPTERFROMGDIDISPLAYNAME open{};
+    wcsncpy_s(open.DeviceName, gdiName.c_str(), _TRUNCATE);
+    if (D3DKMTOpenAdapterFromGdiDisplayName(&open) != 0) return std::nullopt;
+    D3DKMT_GET_MULTIPLANE_OVERLAY_CAPS caps{};
+    caps.hAdapter = open.hAdapter;
+    caps.VidPnSourceId = open.VidPnSourceId;
+    const bool ok = D3DKMTGetMultiPlaneOverlayCaps(&caps) == 0;
+    D3DKMT_CLOSEADAPTER close{open.hAdapter};
+    D3DKMTCloseAdapter(&close);
+    return ok ? std::optional<uint32_t>(caps.MaxPlanes) : std::nullopt;
+}
+
+static std::optional<uint32_t> ReadDword(const wchar_t* key, const wchar_t* value) {
+    DWORD data = 0, size = sizeof(data);
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, key, value, RRF_RT_REG_DWORD, nullptr, &data, &size) != ERROR_SUCCESS) return std::nullopt;
+    return data;
+}
+
+bool MpoDisabledInRegistry() {
+    return ReadDword(L"SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers", L"DisableOverlays").value_or(0) == 1;
+}
+
+std::optional<uint32_t> MpoMinFpsInRegistry() { return ReadDword(L"SOFTWARE\\Microsoft\\Windows\\Dwm", L"OverlayMinFPS"); }

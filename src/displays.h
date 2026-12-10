@@ -22,3 +22,8 @@ std::optional<DisplayInfo> FindDisplay(const std::wstring& devicePath);
 std::vector<DisplayMode> EnumerateModes(const std::wstring& gdiName);
 std::optional<DisplayMode> CurrentMode(const std::wstring& gdiName);
 bool ApplyMode(const std::wstring& gdiName, const DisplayMode& mode);
+
+// 이 디스플레이가 동시에 겹칠 수 있는 화면 수 (dxdiag의 MPO MaxPlanes). 2 이상이면 MPO가 동작 중이다
+std::optional<uint32_t> MpoMaxPlanes(const std::wstring& gdiName);
+bool MpoDisabledInRegistry();                 // GraphicsDrivers\DisableOverlays = 1
+std::optional<uint32_t> MpoMinFpsInRegistry();  // Dwm\OverlayMinFPS

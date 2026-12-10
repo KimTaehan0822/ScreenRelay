@@ -35,6 +35,11 @@ bool IsNewerVersion(std::string_view latestTag, std::string_view current);
 // 깃허브 releases/latest 응답에서 tag_name 값을 꺼낸다
 std::optional<std::string> ParseTagName(std::string_view json);
 
+// 설정 창의 MPO 상태 두 줄. planes = 디스플레이가 동시에 겹칠 수 있는 화면 수(dxdiag의 MPO MaxPlanes), 모르면 nullopt
+// regDisabled = DisableOverlays=1, minFps = Dwm의 OverlayMinFPS 값 (없으면 nullopt)
+std::wstring MpoText(std::optional<uint32_t> sourcePlanes, std::optional<uint32_t> outputPlanes, bool regDisabled,
+                     std::optional<uint32_t> minFps);
+
 struct Config {
     std::wstring sourcePath, outputPath;
     uint32_t refreshHz = 0;  // 60 또는 120

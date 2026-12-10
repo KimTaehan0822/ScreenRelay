@@ -187,3 +187,14 @@ std::optional<std::string> ParseTagName(std::string_view json) {
     if (end == std::string_view::npos || end == start + 1) return std::nullopt;
     return std::string(json.substr(start + 1, end - start - 1));
 }
+
+std::wstring MpoText(std::optional<uint32_t> sourcePlanes, std::optional<uint32_t> outputPlanes, bool regDisabled,
+                     std::optional<uint32_t> minFps) {
+    auto count = [](std::optional<uint32_t> p) { return p ? std::to_wstring(*p) : std::wstring(L"?"); };
+    const bool on = (sourcePlanes && *sourcePlanes > 1) || (outputPlanes && *outputPlanes > 1);
+    const wchar_t* state = on ? L"켜짐" : (sourcePlanes || outputPlanes) ? L"꺼짐" : L"알 수 없음";
+    if (!on && !sourcePlanes) state = L"알 수 없음";  // 게임 모니터 값을 모르면 꺼졌다고 단정하지 않는다
+    return std::wstring(L"MPO: ") + state + L" (겹칠 수 있는 화면 수: 게임 모니터 " + count(sourcePlanes) + L", 캡처보드 쪽 " +
+           count(outputPlanes) + L")\n레지스트리: MPO 끄기 " + (regDisabled ? (on ? L"있음 (재부팅해야 꺼집니다)" : L"있음") : L"없음") +
+           L", 최소 프레임 " + (minFps ? std::to_wstring(*minFps) : std::wstring(L"값 없음"));
+}
