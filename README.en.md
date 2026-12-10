@@ -8,7 +8,7 @@ With Windows HDR on, the "Duplicate" display mode is not available, so the usual
 
 ## Download
 
-Get `ScreenRelay-v<version>.zip` from the [latest release](https://github.com/KimTaehan0822/ScreenRelay/releases/latest) page and unzip it. This document and the PDF manuals describe **v1.0.0**. The zip contains:
+Get `ScreenRelay-v<version>.zip` from the [latest release](https://github.com/KimTaehan0822/ScreenRelay/releases/latest) page and unzip it. This document and the PDF manuals describe **v1.0.1**. The zip contains:
 
 - `ScreenRelay.exe`: the program (no installation needed)
 - `MPO` folder: a registry file that turns MPO back on, batch files that stop browsers and apps from freezing, and `MPO 설명서.txt` (Korean guide). See the MPO items in "Good to know" below.

@@ -8,7 +8,7 @@ Windows HDR을 켜면 디스플레이 "복제" 모드를 쓸 수 없어서, 보�
 
 ## 다운로드
 
-[최신 릴리즈](https://github.com/KimTaehan0822/ScreenRelay/releases/latest) 페이지에서 `ScreenRelay-v<버전>.zip`을 받아 압축을 풉니다. 이 문서와 PDF 사용설명서는 **v1.0.0** 기준입니다. 안에 들어 있는 파일은 아래와 같습니다.
+[최신 릴리즈](https://github.com/KimTaehan0822/ScreenRelay/releases/latest) 페이지에서 `ScreenRelay-v<버전>.zip`을 받아 압축을 풉니다. 이 문서와 PDF 사용설명서는 **v1.0.1** 기준입니다. 안에 들어 있는 파일은 아래와 같습니다.
 
 - `ScreenRelay.exe`: 프로그램 (설치 필요 없음)
 - `MPO` 폴더: MPO를 다시 켜는 레지스트리 파일, 브라우저·앱의 화면 멈춤을 막는 배치 파일, `MPO 설명서.txt`. 아래 "알아 둘 점"의 MPO 항목을 보세요.
