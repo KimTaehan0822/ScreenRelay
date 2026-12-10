@@ -7,7 +7,7 @@
 </head>
 <body>
 <h1>ScreenRelay 사용설명서</h1>
-<p>v0.2.4 · <time datetime="2026-12-05">2026-12-05</time></p>
+<p>v1.0.0 · <time datetime="2026-12-11">2026-12-11</time></p>
 <p>게임 모니터의 화면을 캡처보드 쪽 디스플레이로 그대로 내보내는 Windows 화면 미러링 프로그램입니다. 투컴 방송에서 OBS 프로젝터 대신 씁니다. HDR 화면은 OBS의 <strong>SDR 강제</strong>와 같은 방식으로 SDR로 바꿔서 보냅니다.</p>
 <p>만든 사람: <strong>김탄2</strong></p>
 
@@ -16,7 +16,7 @@
 <tr><td>컴퓨터</td><td>Windows 11 (24H2 이상 권장)</td></tr>
 <tr><td>디스플레이 연결</td><td>게임 모니터와 캡처보드 쪽 디스플레이가 <strong>같은 그래픽카드</strong>에 연결되어 있음</td></tr>
 <tr><td>디스플레이 모드</td><td>Windows 디스플레이 설정이 <strong>확장</strong> 모드</td></tr>
-<tr><td>프로그램</td><td><code>ScreenRelay.exe</code> 하나 (설치 필요 없음)</td></tr>
+<tr><td>프로그램</td><td><code>ScreenRelay.exe</code> 하나 (설치 필요 없음). zip 안의 <code>MPO</code> 폴더는 MPO 관련 도구입니다.</td></tr>
 </tbody></table>
 <p>24H2보다 오래된 Windows에서는 120Hz로 내보내도 캡처가 초당 60번 정도로 제한될 수 있습니다. Windows 10에서는 시험하지 않았습니다.</p>
 </section>
@@ -117,10 +117,28 @@
 </tbody></table>
 </section>
 
+<section><h2>MPO 상태 확인과 MPO 폴더</h2>
+<p>MPO(멀티플레인 오버레이)는 그래픽카드가 여러 화면을 겹쳐서 바로 내보내는 Windows 기능입니다. MPO가 켜져 있으면 ScreenRelay 출력이 Windows 화면 합성을 거치지 않아 가장 매끄럽습니다. 크롬·유튜브 화면 멈춤 때문에 레지스트리로 MPO를 끄면 일부 프레임이 버려질 수 있습니다.</p>
+<p>설정 창 아래쪽에 MPO 상태가 나옵니다. <strong>MPO가 뭔가요? (설명 보기)</strong>를 누르면 설명이 펼쳐집니다.</p>
+<table><thead><tr><th>표시</th><th>뜻</th></tr></thead><tbody>
+<tr><td>MPO: 켜짐 / 꺼짐</td><td>지금 실제로 MPO가 동작하는지입니다. 레지스트리를 바꾼 뒤에는 재부팅해야 바뀝니다.</td></tr>
+<tr><td>겹칠 수 있는 화면 수</td><td>모니터마다 동시에 겹칠 수 있는 화면 수입니다. 2 이상인 모니터가 있으면 켜진 것이고, 1이면 꺼졌거나 그 모니터가 지원하지 않는 것입니다.</td></tr>
+<tr><td>레지스트리: MPO 끄기 있음 / 없음</td><td>MPO를 끄는 레지스트리 값(<code>DisableOverlays</code>)이 있는지입니다. 있는데 MPO가 켜져 있으면 "재부팅해야 꺼집니다"가 붙습니다.</td></tr>
+<tr><td>최소 프레임</td><td>레지스트리 값 <code>OverlayMinFPS</code>입니다. 없으면 "값 없음"입니다.</td></tr>
+</tbody></table>
+<p>MPO를 꺼 두었다면 zip 안의 <code>MPO</code> 폴더를 씁니다. 자세한 내용은 <code>MPO\MPO 설명서.txt</code>에 있습니다.</p>
+<ol>
+<li><p><code>MPO_켜기.reg</code>를 더블클릭하고 "예"를 누른 뒤 재부팅합니다. 설정 창에서 <strong>MPO: 켜짐</strong>인지 확인합니다.</p></li>
+<li><p>그 뒤 유튜브(특히 쇼츠)나 크롬 화면이 멈추면 <code>앱_MPO옵션_적용.bat</code>을 실행합니다. 크롬·엣지·웨일·브레이브·오페라, 디스코드·스포티파이·VS Code·슬랙 등 설치된 브라우저와 앱만 영상에 MPO를 쓰지 않게 하는 시작 옵션이 붙습니다. 켜져 있던 프로그램은 완전히 끄고 다시 켭니다(재부팅이 가장 확실합니다).</p></li>
+<li><p>원래대로 돌리려면 <code>앱_MPO옵션_되돌리기.bat</code>을 실행합니다.</p></li>
+</ol>
+<p>MPO 최소 프레임 값(<code>OverlayMinFPS</code> = 0)만 바꾸는 방법은 시험했을 때 멈춤이 사라지지 않아 권장하지 않습니다.</p>
+</section>
+
 <section><h2>문제가 생겼을 때</h2>
 <table><thead><tr><th>증상</th><th>확인할 것</th></tr></thead><tbody>
 <tr><td>캡처보드 쪽에 화면이 나오지 않음</td><td>디스플레이가 확장 모드인지, 두 디스플레이가 같은 그래픽카드에 연결되어 있는지 확인합니다. 아이콘이 빨강 <code>--</code>이면 디스플레이를 기다리는 중입니다.</td></tr>
-<tr><td>MPO를 꺼 두었음 (크롬·유튜브 멈춤 때문에 레지스트리로 끈 경우 등)</td><td>출력 화면이 Windows 화면 합성을 거치게 되어 성능 손해를 볼 수 있습니다. MPO는 켜 두고 최소 프레임 값만 0으로 두는 방법을 추천합니다. <code>HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\Dwm</code>에 DWORD 값 <code>OverlayMinFPS</code> = <code>0</code>을 만들고, MPO를 끄는 값(<code>GraphicsDrivers</code>의 <code>DisableOverlays</code>)은 지운 뒤 재부팅합니다.</td></tr>
+<tr><td>설정 창에 MPO: 꺼짐 (크롬·유튜브 멈춤 때문에 레지스트리로 끈 경우 등)</td><td>출력이 Windows 화면 합성을 거쳐 일부 프레임이 버려질 수 있습니다. 위의 "MPO 상태 확인과 MPO 폴더"를 따라 MPO를 다시 켭니다.</td></tr>
 <tr><td>출력 아이콘이 자주 주황</td><td>게임이 그래픽카드를 거의 100% 쓰고 있을 수 있습니다. 게임의 FPS 제한이나 그래픽 옵션을 조금 낮춥니다. <strong>GPU 우선순위 최고 (실험적)</strong>를 켜 두었다면 먼저 꺼 봅니다.</td></tr>
 <tr><td>캡처보드 쪽 화면에 리바튜너 FPS가 보임</td><td>보통은 붙지 않습니다. 리바튜너에서 <code>ForceHooking</code>을 직접 켰다면 끕니다.</td></tr>
 <tr><td>절전, 잠금, 해상도 변경 뒤 화면이 멈춤</td><td>몇 초 안에 저절로 다시 연결됩니다. 계속 멈춰 있으면 작업 표시줄 메뉴에서 <strong>종료</strong>한 뒤 다시 실행합니다.</td></tr>

@@ -7,7 +7,7 @@
 </head>
 <body>
 <h1>ScreenRelay 取扱説明書</h1>
-<p>v0.2.4 · <time datetime="2026-12-05">2026-12-05</time></p>
+<p>v1.0.0 · <time datetime="2026-12-11">2026-12-11</time></p>
 <p>ゲームモニターの映像をキャプチャーボード側のディスプレイへそのまま送る Windows 用の画面ミラーリングプログラムです。2PC 配信で OBS のプロジェクターの代わりに使います。HDR の映像は、OBS の <strong>SDR を強制</strong> と同じ方法で SDR に変換して送ります。</p>
 <p>作者: <strong>Kimtan2</strong></p>
 
@@ -36,7 +36,7 @@
 <tr><td>パソコン</td><td>Windows 11 (24H2 以降を推奨)</td></tr>
 <tr><td>ディスプレイの接続</td><td>ゲームモニターとキャプチャーボード側ディスプレイが <strong>同じグラフィックカード</strong> につながっている</td></tr>
 <tr><td>ディスプレイのモード</td><td>Windows のディスプレイ設定が <strong>拡張</strong> モード</td></tr>
-<tr><td>プログラム</td><td><code>ScreenRelay.exe</code> ひとつ (インストール不要)</td></tr>
+<tr><td>プログラム</td><td><code>ScreenRelay.exe</code> ひとつ (インストール不要)。zip 内の <code>MPO</code> フォルダーは MPO 用のツールです。</td></tr>
 </tbody></table>
 <p>24H2 より古い Windows では、120Hz で出力してもキャプチャーが毎秒 60 回ほどに制限されることがあります。Windows 10 では試験していません。</p>
 </section>
@@ -137,10 +137,28 @@
 </tbody></table>
 </section>
 
+<section><h2>MPO の状態確認と MPO フォルダー</h2>
+<p>MPO (マルチプレーン オーバーレイ) は、グラフィックカードが複数の画面を重ねてそのまま出力する Windows の機能です。MPO がオンなら ScreenRelay の出力は Windows の画面合成を通らず、いちばんなめらかです。Chrome や YouTube の画面停止のためにレジストリで MPO をオフにすると、一部のフレームが捨てられることがあります。</p>
+<p>設定画面の下部に MPO の状態が表示されます。<strong>MPO가 뭔가요? (설명 보기)</strong> (MPO とは?) を押すと説明が開きます。</p>
+<table><thead><tr><th>画面の表示</th><th>意味</th></tr></thead><tbody>
+<tr><td>MPO: 켜짐 / 꺼짐</td><td>今実際に MPO が動作しているか (オン / オフ) です。レジストリを変えたあとは再起動するまで変わりません。</td></tr>
+<tr><td>겹칠 수 있는 화면 수</td><td>モニターごとに同時に重ねられる画面の数です。2 以上のモニターがあればオン、1 ならオフか、そのモニターが対応していません。</td></tr>
+<tr><td>레지스트리: MPO 끄기 있음 / 없음</td><td>MPO をオフにするレジストリ値 (<code>DisableOverlays</code>) があるか / ないかです。あるのに MPO がオンなら「재부팅해야 꺼집니다」(再起動が必要) が付きます。</td></tr>
+<tr><td>최소 프레임</td><td>レジストリ値 <code>OverlayMinFPS</code> (最低フレーム) です。「값 없음」は未設定です。</td></tr>
+</tbody></table>
+<p>MPO をオフにしている場合は、zip 内の <code>MPO</code> フォルダーを使います。詳しくは <code>MPO\MPO 설명서.txt</code> にあります。説明書とバッチファイルの表示は韓国語です。</p>
+<ol>
+<li><p><code>MPO_켜기.reg</code> (MPO をオン) をダブルクリックして「はい」を押し、再起動します。設定画面が <strong>MPO: 켜짐</strong> (オン) になっているか確認します。</p></li>
+<li><p>そのあと YouTube (特にショート) や Chrome の画面が止まる場合は <code>앱_MPO옵션_적용.bat</code> (アプリ用オプションを適用) を実行します。Chrome、Edge、Whale、Brave、Opera、Discord、Spotify、VS Code、Slack など、インストールされているブラウザーとアプリだけが映像に MPO を使わないようにする起動オプションが付きます。起動していたプログラムは完全に終了してから起動し直します (再起動がいちばん確実です)。</p></li>
+<li><p>元に戻すには <code>앱_MPO옵션_되돌리기.bat</code> (アプリ用オプションを元に戻す) を実行します。</p></li>
+</ol>
+<p>MPO の最低フレーム値 (<code>OverlayMinFPS</code> = 0) だけを変える方法は、試験したところ停止がなくならなかったためおすすめしません。</p>
+</section>
+
 <section><h2>困ったときは</h2>
 <table><thead><tr><th>症状</th><th>確認すること</th></tr></thead><tbody>
 <tr><td>キャプチャーボード側に映像が出ない</td><td>ディスプレイが拡張モードか、2 つのディスプレイが同じグラフィックカードにつながっているかを確認します。アイコンが赤の <code>--</code> なら、ディスプレイを待っている状態です。</td></tr>
-<tr><td>MPO をオフにしている (Chrome や YouTube の停止のためにレジストリでオフにした場合など)</td><td>出力画面が Windows の画面合成を通るようになり、性能が下がることがあります。MPO はオンのままにして、最低フレーム値だけを 0 にする方法をおすすめします。<code>HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\Dwm</code> に DWORD 値 <code>OverlayMinFPS</code> = <code>0</code> を作り、MPO をオフにする値 (<code>GraphicsDrivers</code> の <code>DisableOverlays</code>) を削除してから再起動します。</td></tr>
+<tr><td>設定画面が MPO: 꺼짐 (オフ) になっている (Chrome や YouTube の停止のためにレジストリでオフにした場合など)</td><td>出力が Windows の画面合成を通り、一部のフレームが捨てられることがあります。上の「MPO の状態確認と MPO フォルダー」に従って MPO をオンに戻します。</td></tr>
 <tr><td>出力のアイコンがよくオレンジになる</td><td>ゲームがグラフィックカードをほぼ 100% 使っている可能性があります。ゲームの FPS 上限やグラフィック設定を少し下げます。<strong>GPU 우선순위 최고 (실험적)</strong> (GPU 優先度を最高に) をオンにしている場合は、まずオフにします。</td></tr>
 <tr><td>キャプチャーボード側の映像に RivaTuner の FPS が出る</td><td>通常は付きません。RivaTuner で <code>ForceHooking</code> を自分でオンにした場合はオフにします。</td></tr>
 <tr><td>スリープ、ロック、解像度変更のあと映像が止まる</td><td>数秒以内に自動で再接続します。止まったままなら、トレイメニューで <strong>종료</strong> (終了) してから起動し直します。</td></tr>

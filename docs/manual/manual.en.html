@@ -7,7 +7,7 @@
 </head>
 <body>
 <h1>ScreenRelay Manual</h1>
-<p>v0.2.4 · <time datetime="2026-12-05">2026-12-05</time></p>
+<p>v1.0.0 · <time datetime="2026-12-11">2026-12-11</time></p>
 <p>ScreenRelay is a Windows screen mirroring program that sends your game monitor's picture to the display that feeds your capture card. Use it instead of the OBS projector in a two-PC streaming setup. HDR pictures are converted to SDR the same way as OBS's <strong>Force SDR</strong> option.</p>
 <p>Made by <strong>Kimtan2</strong></p>
 
@@ -36,7 +36,7 @@
 <tr><td>Computer</td><td>Windows 11 (24H2 or later recommended)</td></tr>
 <tr><td>Display connection</td><td>The game monitor and the capture card display are connected to the <strong>same graphics card</strong></td></tr>
 <tr><td>Display mode</td><td>Windows display settings set to <strong>Extend</strong></td></tr>
-<tr><td>Program</td><td>Just <code>ScreenRelay.exe</code> (no installation needed)</td></tr>
+<tr><td>Program</td><td>Just <code>ScreenRelay.exe</code> (no installation needed). The <code>MPO</code> folder in the zip holds MPO tools.</td></tr>
 </tbody></table>
 <p>On Windows older than 24H2, capture may be limited to about 60 frames per second even at 120Hz output. Windows 10 has not been tested.</p>
 </section>
@@ -137,10 +137,28 @@
 </tbody></table>
 </section>
 
+<section><h2>Checking MPO and the MPO folder</h2>
+<p>MPO (multiplane overlay) is a Windows feature that lets the graphics card overlay several images and send them out directly. With MPO on, ScreenRelay's output skips Windows composition and is at its smoothest. If MPO is turned off in the registry because Chrome or YouTube froze, some frames can be dropped.</p>
+<p>The MPO status is shown at the bottom of the settings window. Click <strong>MPO가 뭔가요? (설명 보기)</strong> (What is MPO?) to expand an explanation.</p>
+<table><thead><tr><th>On screen</th><th>Meaning</th></tr></thead><tbody>
+<tr><td>MPO: 켜짐 / 꺼짐</td><td>Whether MPO is actually working right now (on / off). Registry changes take effect only after a restart.</td></tr>
+<tr><td>겹칠 수 있는 화면 수</td><td>How many planes each monitor can overlay at once. MPO is on if any monitor shows 2 or more; 1 means it is off or that monitor doesn't support it.</td></tr>
+<tr><td>레지스트리: MPO 끄기 있음 / 없음</td><td>Whether the registry value that turns MPO off (<code>DisableOverlays</code>) is present / absent. If it is present while MPO is still on, "재부팅해야 꺼집니다" (restart needed) is added.</td></tr>
+<tr><td>최소 프레임</td><td>The registry value <code>OverlayMinFPS</code> (minimum frame rate). "값 없음" means it isn't set.</td></tr>
+</tbody></table>
+<p>If you turned MPO off, use the <code>MPO</code> folder in the zip. Details are in <code>MPO\MPO 설명서.txt</code>; the guide and the batch files' messages are in Korean.</p>
+<ol>
+<li><p>Double-click <code>MPO_켜기.reg</code> (turn MPO on), choose "Yes", and restart. Check that the settings window shows <strong>MPO: 켜짐</strong> (on).</p></li>
+<li><p>If YouTube (Shorts in particular) or Chrome freezes after that, run <code>앱_MPO옵션_적용.bat</code> (apply app option). It adds a startup option so that only the installed browsers and apps (Chrome, Edge, Whale, Brave, Opera, Discord, Spotify, VS Code, Slack and others) stop using MPO for video. Fully exit and restart programs that were running (a restart of Windows is the surest).</p></li>
+<li><p>To undo it, run <code>앱_MPO옵션_되돌리기.bat</code> (undo app option).</p></li>
+</ol>
+<p>Setting only the MPO minimum frame rate (<code>OverlayMinFPS</code> = 0) did not stop the freezes in testing, so we don't recommend it.</p>
+</section>
+
 <section><h2>Troubleshooting</h2>
 <table><thead><tr><th>Problem</th><th>What to check</th></tr></thead><tbody>
 <tr><td>Nothing appears on the capture card display</td><td>Check that the displays are in Extend mode and that both are connected to the same graphics card. A red <code>--</code> icon means ScreenRelay is waiting for a display.</td></tr>
-<tr><td>MPO is turned off (for example through the registry because Chrome or YouTube froze)</td><td>The output then goes through Windows composition and performance can suffer. We recommend keeping MPO on and setting only its minimum frame rate to 0: create the DWORD value <code>OverlayMinFPS</code> = <code>0</code> under <code>HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\Dwm</code>, delete the value that turns MPO off (<code>DisableOverlays</code> under <code>GraphicsDrivers</code>), and restart.</td></tr>
+<tr><td>The settings window shows MPO: 꺼짐 (off), for example because MPO was turned off in the registry after Chrome or YouTube froze</td><td>The output goes through Windows composition and some frames can be dropped. Follow "Checking MPO and the MPO folder" above to turn MPO back on.</td></tr>
 <tr><td>The output icon is often orange</td><td>The game may be using almost 100% of the graphics card. Lower the game's FPS limit or graphics settings a little. If <strong>GPU 우선순위 최고 (실험적)</strong> (highest GPU priority) is on, turn it off first.</td></tr>
 <tr><td>The RivaTuner FPS overlay shows on the capture card picture</td><td>It normally doesn't attach. If you turned on <code>ForceHooking</code> in RivaTuner yourself, turn it off.</td></tr>
 <tr><td>The picture freezes after sleep, lock, or a resolution change</td><td>ScreenRelay reconnects by itself within a few seconds. If it stays frozen, choose <strong>종료</strong> (Exit) in the tray menu and start it again.</td></tr>

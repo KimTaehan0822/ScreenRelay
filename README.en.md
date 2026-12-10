@@ -8,9 +8,10 @@ With Windows HDR on, the "Duplicate" display mode is not available, so the usual
 
 ## Download
 
-Get `ScreenRelay-v<version>.zip` from the [latest release](https://github.com/KimTaehan0822/ScreenRelay/releases/latest) page and unzip it. This document and the PDF manuals describe **v0.2.4**. The zip contains:
+Get `ScreenRelay-v<version>.zip` from the [latest release](https://github.com/KimTaehan0822/ScreenRelay/releases/latest) page and unzip it. This document and the PDF manuals describe **v1.0.0**. The zip contains:
 
 - `ScreenRelay.exe`: the program (no installation needed)
+- `MPO` folder: a registry file that turns MPO back on, batch files that stop browsers and apps from freezing, and `MPO 설명서.txt` (Korean guide). See the MPO items in "Good to know" below.
 - PDF manuals, one per language
   - `ScreenRelay 사용설명서.pdf`: Korean
   - `ScreenRelay Manual (English).pdf`: English
@@ -43,6 +44,10 @@ The settings window and the tray menu are in Korean only for now. Use this table
 | 유지 / 되돌리기 | Keep / Revert |
 | 설정 열기 / 종료 | Open settings / Exit (tray menu) |
 | 새 버전 ○ 받기 | Get new version ○ |
+| MPO: 켜짐 / 꺼짐 / 알 수 없음 | MPO: on / off / unknown |
+| 겹칠 수 있는 화면 수: 게임 모니터 ○, 캡처보드 쪽 ○ | Planes it can overlay: game monitor ○, capture card display ○ |
+| 레지스트리: MPO 끄기 있음 / 없음, 최소 프레임 ○ | Registry: MPO-off value present / absent, minimum frame rate ○ |
+| MPO가 뭔가요? (설명 보기) / MPO 설명 접기 | What is MPO? (show explanation) / Hide MPO explanation |
 | 캡처 / 출력 / 연결됨 / 연결 끊김 | Capture / Output / Connected / Disconnected (tooltip) |
 
 ## How to use
@@ -88,7 +93,12 @@ Windows 11 puts new icons in the hidden area (^). To keep them visible, turn on 
 - **Automatic recovery:** ScreenRelay reconnects by itself after sleep, screen lock, resolution changes, a disconnected capture card, or a graphics driver restart.
 - **RivaTuner (RTSS):** The RivaTuner FPS overlay does not attach to ScreenRelay's output. It may still attach if you turn on `ForceHooking` in RivaTuner yourself.
 - **GPU 우선순위 최고 (실험적) (highest GPU priority, experimental):** when checked, the graphics card handles ScreenRelay's output work first. A warning dialog appears when you turn it on. In testing it actually made performance worse. It may help only when the graphics card is at 100%, so turn it off if stutter increases. It applies and saves immediately.
-- **When MPO is off:** if Windows MPO (multiplane overlay) is turned off, for example through the registry, the output goes through Windows composition and performance can suffer. If you turned MPO off because Chrome or YouTube froze, we recommend keeping MPO on and setting only its **minimum frame rate to 0**: create the DWORD value `OverlayMinFPS` = `0` under `HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\Dwm`, delete the value that turns MPO off (`DisableOverlays` under `HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\GraphicsDrivers`), and restart. Edit the registry with care.
+- **MPO status (bottom of the settings window):** shows whether Windows MPO (multiplane overlay) is actually on right now, plus its registry values. MPO is on when a monitor's "겹칠 수 있는 화면 수" (number of planes it can overlay) is 2 or more. If you turned MPO off in the registry but haven't restarted yet, it says "재부팅해야 꺼집니다" (restart needed). Click **MPO가 뭔가요? (설명 보기)** to expand an explanation.
+- **When MPO is off:** with MPO off, the output goes through Windows composition and some frames can be dropped. If you turned MPO off because Chrome or YouTube froze, we recommend the `MPO` folder in the zip. Its guide, `MPO\MPO 설명서.txt`, is in Korean, and so is the batch files' output. Edit the registry with care.
+  1. Run `MPO_켜기.reg` to turn MPO back on, then restart.
+  2. If freezes come back, run `앱_MPO옵션_적용.bat`. It adds a startup option so that only browsers and apps such as Chrome, Edge, and Discord stop using MPO for video. `앱_MPO옵션_되돌리기.bat` undoes it.
+  
+  Setting only the MPO minimum frame rate (`OverlayMinFPS` = 0) did not stop the freezes in testing, so we don't recommend it.
 - **When the graphics card is at 100%:** If a game uses the whole graphics card, the output can stutter now and then. Lowering the game's FPS limit or graphics settings a little helps.
 - **New-version notice:** once a day ScreenRelay checks GitHub for a new release. When there is one, "새 버전 ○ 받기" (get new version) appears at the top of the tray menu, in the icon tooltip, and in the settings window; it opens the release page. Nothing pops up over the game. Without internet, mirroring is not affected.
 - **Settings and logs:** They are in `%APPDATA%\ScreenRelay`. `config.ini` holds the settings, and `stats.log` records capture and output speed every minute. `stats.log` is deleted on the next start once it is larger than 1MB.
