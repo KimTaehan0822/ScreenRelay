@@ -6,7 +6,9 @@ param(
     [switch]$SelfTest  # 문자열 처리만 시험하고 끝낸다
 )
 $ErrorActionPreference = 'Stop'
-$FlagList = @('--disable-direct-composition-video-overlays', '--disable-direct-composition-sw-video-overlays')
+# 밑줄이 맞다. 크롬은 하이픈으로 쓴 이름을 모르는 옵션으로 보고 무시한다 (크롬 160 chrome://gpu 로 확인)
+$FlagList = @('--disable_direct_composition_video_overlays', '--disable_direct_composition_sw_video_overlays')
+$OldFlagList = @('--disable-direct-composition-video-overlays', '--disable-direct-composition-sw-video-overlays')  # 예전 키트가 붙인 효과 없는 옵션
 $Flags = $FlagList -join ' '
 $Add = $Mode -eq 'Apply'
 
@@ -21,14 +23,16 @@ function Test-Target([string]$exePath) {
     ($Targets -contains $leaf) -or ($leaf -eq 'launcher.exe' -and $exePath -match '\\Opera')
 }
 
+function Remove-List([string]$a, $list) {
+    foreach ($f in $list) { $a = $a -replace ('\s*' + [regex]::Escape($f)), '' }
+    $a.Trim()
+}
 function Add-Flags([string]$a) {
+    $a = Remove-List $a $OldFlagList
     foreach ($f in $FlagList) { if (-not $a.Contains($f)) { $a = ($a + ' ' + $f).Trim() } }
     $a
 }
-function Remove-Flags([string]$a) {
-    foreach ($f in $FlagList) { $a = $a -replace ('\s*' + [regex]::Escape($f)), '' }
-    $a.Trim()
-}
+function Remove-Flags([string]$a) { Remove-List $a ($FlagList + $OldFlagList) }
 
 # 실행 인자에 옵션을 붙이거나 뗀다. 대상이 아니면 $null
 function Edit-Arguments([string]$exePath, [string]$a) {
@@ -62,6 +66,7 @@ function Join-Command($exe, [string]$a, $quoted) {
 
 # 링크 열기 명령: --single-argument %1 은 맨 끝에 있어야 해서 그 앞에 넣는다
 function Add-FlagsBeforeUrl([string]$a) {
+    $a = Remove-List $a $OldFlagList
     if ($a.Contains($FlagList[0])) { return $a }
     if ($a -match '--single-argument') { return ($a -replace '--single-argument', "$Flags --single-argument") }
     if ($a -match '"?%1"?') { return ($a -replace '("?%1"?)', "$Flags `$1") }
@@ -92,6 +97,22 @@ if ($SelfTest) {
     $uPass = $u -eq "$Flags --single-argument %1" -and (Add-FlagsBeforeUrl $u) -eq $u
     if (-not $uPass) { $ok = $false }
     Write-Host "$(if ($uPass) {'통과'} else {'실패'}): 링크 열기 [$u]"
+    # 예전 키트의 하이픈 옵션이 새 옵션으로 바뀌고, 되돌리면 둘 다 없어지는지
+    $old = $OldFlagList -join ' '
+    foreach ($c in @(
+        @('C:\x\chrome.exe', "--profile-directory=Default $old", "--profile-directory=Default $Flags", '--profile-directory=Default'),
+        @('C:\x\Discord\Update.exe', "--processStart Discord.exe --process-start-args `"$old`"", "--processStart Discord.exe --process-start-args `"$Flags`"", '--processStart Discord.exe')
+    )) {
+        $script:Add = $true; $new = Edit-Arguments $c[0] $c[1]
+        $script:Add = $false; $back = Edit-Arguments $c[0] $c[1]
+        $pass = $new -eq $c[2] -and $back -eq $c[3]
+        if (-not $pass) { $ok = $false }
+        Write-Host "$(if ($pass) {'통과'} else {'실패'}): 옛 옵션 교체 [$new] / 되돌리기 [$back]"
+    }
+    $uOld = Add-FlagsBeforeUrl "$old --single-argument %1"
+    $uOldPass = $uOld -eq "$Flags --single-argument %1"
+    if (-not $uOldPass) { $ok = $false }
+    Write-Host "$(if ($uOldPass) {'통과'} else {'실패'}): 링크 열기 옛 옵션 교체 [$uOld]"
     if (-not $ok) { exit 1 }
     exit 0
 }
@@ -101,7 +122,7 @@ $changed = 0
 function Report([string]$what) { Write-Host "$prefix$what"; $script:changed++ }
 
 # 1. 바로가기 (작업 표시줄 고정, 시작 메뉴, 시작프로그램 폴더, 바탕화면)
-Write-Host '스크립트 버전: 2026-12-11 (작업 표시줄 고정 아이콘 포함)'
+Write-Host '스크립트 버전: 2026-12-27 (옵션 이름을 밑줄로 고침)'
 Write-Host '== 바로가기'
 $shell = New-Object -ComObject WScript.Shell
 $dirs = @(
@@ -166,7 +187,7 @@ foreach ($progId in $progIds | Where-Object { $_ } | Sort-Object -Unique) {
         $newArgs = Add-FlagsBeforeUrl $parts[1]
         if ($newArgs -eq $parts[1]) { continue }
         if (-not $DryRun) {
-            New-Item $userKey -Force | Out-Null
+            if (-not $userExists) { New-Item $userKey -Force | Out-Null }  # 이미 있는 키에 쓰면 되돌리기 표시가 지워진다
             Set-ItemProperty $userKey -Name '(default)' -Value (Join-Command $parts[0] $newArgs $parts[2])
             if (-not $userExists) { Set-ItemProperty $userKey -Name ScreenRelayCreated -Value 1 -Type DWord }
         }
@@ -175,7 +196,7 @@ foreach ($progId in $progIds | Where-Object { $_ } | Sort-Object -Unique) {
         if ((Get-ItemProperty $userKey).ScreenRelayCreated -eq 1) {
             if (-not $DryRun) { Remove-Item $userKey -Force }
             Report "$progId (이 스크립트가 만든 값 지움)"
-        } elseif ($userCmd -and $userCmd.Contains($FlagList[0])) {
+        } elseif ($userCmd -and (Remove-Flags $userCmd) -ne $userCmd) {
             if (-not $DryRun) { Set-ItemProperty $userKey -Name '(default)' -Value (Remove-Flags $userCmd) }
             Report $progId
         }

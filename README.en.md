@@ -8,7 +8,7 @@ With Windows HDR on, the "Duplicate" display mode is not available, so the usual
 
 ## Download
 
-Get `ScreenRelay-v<version>.zip` from the [latest release](https://github.com/KimTaehan0822/ScreenRelay/releases/latest) page and unzip it. This document and the PDF manuals describe **v1.0.1**. The zip contains:
+Get `ScreenRelay-v<version>.zip` from the [latest release](https://github.com/KimTaehan0822/ScreenRelay/releases/latest) page and unzip it. This document and the PDF manuals describe **v1.0.2**. The zip contains:
 
 - `ScreenRelay.exe`: the program (no installation needed)
 - `MPO` folder: a registry file that turns MPO back on, batch files that stop browsers and apps from freezing, and `MPO 설명서.txt` (Korean guide). See the MPO items in "Good to know" below.
@@ -96,7 +96,7 @@ Windows 11 puts new icons in the hidden area (^). To keep them visible, turn on 
 - **MPO status (bottom of the settings window):** shows whether Windows MPO (multiplane overlay) is actually on right now, plus its registry values. MPO is on when a monitor's "겹칠 수 있는 화면 수" (number of planes it can overlay) is 2 or more. If you turned MPO off in the registry but haven't restarted yet, it says "재부팅해야 꺼집니다" (restart needed). Click **MPO가 뭔가요? (설명 보기)** to expand an explanation.
 - **When MPO is off:** with MPO off, the output goes through Windows composition and some frames can be dropped. If you turned MPO off because Chrome or YouTube froze, we recommend the `MPO` folder in the zip. Its guide, `MPO\MPO 설명서.txt`, is in Korean, and so is the batch files' output. Edit the registry with care.
   1. Run `MPO_켜기.reg` to turn MPO back on, then restart.
-  2. If freezes come back, run `앱_MPO옵션_적용.bat`. It adds a startup option so that only browsers and apps such as Chrome, Edge, and Discord stop using MPO for video. `앱_MPO옵션_되돌리기.bat` undoes it.
+  2. If freezes come back, run `앱_MPO옵션_적용.bat`. It adds a startup option so that only browsers and apps such as Chrome, Edge, and Discord stop using MPO for video. `앱_MPO옵션_되돌리기.bat` undoes it. To check it, open `chrome://gpu` and look for `Supports overlays`: `false` means it is applied. Up to v1.0.1 the option name was wrong and had no effect, so run the file again if you already used it. It has no effect on Discord Phoenix (the new client).
   
   Setting only the MPO minimum frame rate (`OverlayMinFPS` = 0) did not stop the freezes in testing, so we don't recommend it.
 - **When the graphics card is at 100%:** If a game uses the whole graphics card, the output can stutter now and then. Lowering the game's FPS limit or graphics settings a little helps.

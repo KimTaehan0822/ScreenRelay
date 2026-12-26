@@ -7,7 +7,7 @@
 </head>
 <body>
 <h1>ScreenRelay Manual</h1>
-<p>v1.0.1 · <time datetime="2026-12-11">2026-12-11</time></p>
+<p>v1.0.2 · <time datetime="2026-12-27">2026-12-27</time></p>
 <p>ScreenRelay is a Windows screen mirroring program that sends your game monitor's picture to the display that feeds your capture card. Use it instead of the OBS projector in a two-PC streaming setup. HDR pictures are converted to SDR the same way as OBS's <strong>Force SDR</strong> option.</p>
 <p>Made by <strong>Kimtan2</strong></p>
 
@@ -149,7 +149,7 @@
 <p>If you turned MPO off, use the <code>MPO</code> folder in the zip. Details are in <code>MPO\MPO 설명서.txt</code>; the guide and the batch files' messages are in Korean.</p>
 <ol>
 <li><p>Double-click <code>MPO_켜기.reg</code> (turn MPO on), choose "Yes", and restart. Check that the settings window shows <strong>MPO: 켜짐</strong> (on).</p></li>
-<li><p>If YouTube (Shorts in particular) or Chrome freezes after that, run <code>앱_MPO옵션_적용.bat</code> (apply app option). It adds a startup option so that only the installed browsers and apps (Chrome, Edge, Whale, Brave, Opera, Discord, Spotify, VS Code, Slack and others) stop using MPO for video. Fully exit and restart programs that were running (a restart of Windows is the surest).</p></li>
+<li><p>If YouTube (Shorts in particular) or Chrome freezes after that, run <code>앱_MPO옵션_적용.bat</code> (apply app option). It adds a startup option so that only the installed browsers and apps (Chrome, Edge, Whale, Brave, Opera, Discord, Spotify, VS Code, Slack and others) stop using MPO for video. Fully exit and restart programs that were running (a restart of Windows is the surest). To check it, open <code>chrome://gpu</code> and look for <code>Supports overlays</code>: <code>false</code> means it is applied. Up to v1.0.1 the option name was wrong and had no effect, so run the file again if you already used it. It has no effect on Discord Phoenix (the new client).</p></li>
 <li><p>To undo it, run <code>앱_MPO옵션_되돌리기.bat</code> (undo app option).</p></li>
 </ol>
 <p>Setting only the MPO minimum frame rate (<code>OverlayMinFPS</code> = 0) did not stop the freezes in testing, so we don't recommend it.</p>

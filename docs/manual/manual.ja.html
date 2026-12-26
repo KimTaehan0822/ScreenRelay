@@ -7,7 +7,7 @@
 </head>
 <body>
 <h1>ScreenRelay 取扱説明書</h1>
-<p>v1.0.1 · <time datetime="2026-12-11">2026-12-11</time></p>
+<p>v1.0.2 · <time datetime="2026-12-27">2026-12-27</time></p>
 <p>ゲームモニターの映像をキャプチャーボード側のディスプレイへそのまま送る Windows 用の画面ミラーリングプログラムです。2PC 配信で OBS のプロジェクターの代わりに使います。HDR の映像は、OBS の <strong>SDR を強制</strong> と同じ方法で SDR に変換して送ります。</p>
 <p>作者: <strong>Kimtan2</strong></p>
 
@@ -149,7 +149,7 @@
 <p>MPO をオフにしている場合は、zip 内の <code>MPO</code> フォルダーを使います。詳しくは <code>MPO\MPO 설명서.txt</code> にあります。説明書とバッチファイルの表示は韓国語です。</p>
 <ol>
 <li><p><code>MPO_켜기.reg</code> (MPO をオン) をダブルクリックして「はい」を押し、再起動します。設定画面が <strong>MPO: 켜짐</strong> (オン) になっているか確認します。</p></li>
-<li><p>そのあと YouTube (特にショート) や Chrome の画面が止まる場合は <code>앱_MPO옵션_적용.bat</code> (アプリ用オプションを適用) を実行します。Chrome、Edge、Whale、Brave、Opera、Discord、Spotify、VS Code、Slack など、インストールされているブラウザーとアプリだけが映像に MPO を使わないようにする起動オプションが付きます。起動していたプログラムは完全に終了してから起動し直します (再起動がいちばん確実です)。</p></li>
+<li><p>そのあと YouTube (特にショート) や Chrome の画面が止まる場合は <code>앱_MPO옵션_적용.bat</code> (アプリ用オプションを適用) を実行します。Chrome、Edge、Whale、Brave、Opera、Discord、Spotify、VS Code、Slack など、インストールされているブラウザーとアプリだけが映像に MPO を使わないようにする起動オプションが付きます。起動していたプログラムは完全に終了してから起動し直します (再起動がいちばん確実です)。 <code>chrome://gpu</code> を開き、<code>Supports overlays</code> が <code>false</code> なら適用されています。v1.0.1 まではオプション名が誤っていて効果がなかったため、適用済みの場合はもう一度実行してください。Discord Phoenix (新しいクライアント) には効果がありません。</p></li>
 <li><p>元に戻すには <code>앱_MPO옵션_되돌리기.bat</code> (アプリ用オプションを元に戻す) を実行します。</p></li>
 </ol>
 <p>MPO の最低フレーム値 (<code>OverlayMinFPS</code> = 0) だけを変える方法は、試験したところ停止がなくならなかったためおすすめしません。</p>
